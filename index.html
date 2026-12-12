@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src 'self' https://api.fda.gov https://www.youtube.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="medguide-token" content="web">
+<!-- On an iPhone: "Add to Home Screen" gives the app its own icon and a full screen. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MedGuide">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151d23" media="(prefers-color-scheme: dark)">
+<title>Medicine Guide</title>
+<link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/touch-icon.png">
+<link rel="stylesheet" href="static/style.css">
+<script src="static/engine.js" defer></script>
+<script src="static/scenes.js" defer></script>
+<script src="static/family.js" defer></script>
+<script src="static/ask.js" defer></script>
+<script src="static/contents.js" defer></script>
+<script src="static/safety.js" defer></script>
+<script src="static/learn.js" defer></script>
+<script src="static/app.js" defer></script>
+</head>
+<body>
+<div class="web-start" id="webStart" role="status" aria-live="polite">
+  <div class="web-start-box">
+    <img src="static/icon-192.png" alt="" width="88" height="88">
+    <p class="web-start-name">Medicine Guide</p>
+    <p class="web-start-text" id="webStartText">Getting the app ready…</p>
+    <span class="web-start-spinner" aria-hidden="true"></span>
+  </div>
+</div>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="Medicine Guide home">
+    <img src="static/icon.svg" alt="" width="34" height="34">
+    <span class="brand-name">Medicine Guide</span>
+  </a>
+  <form class="search" id="searchForm" role="search" autocomplete="off">
+    <div class="combo">
+      <span class="combo-icon" data-icon="search"></span>
+      <input id="searchInput" type="text" dir="auto" spellcheck="false" autocapitalize="off"
+             placeholder="Type a medicine name, like Panadol"
+             aria-label="Medicine name" role="combobox" aria-expanded="false"
+             aria-controls="suggestList" aria-autocomplete="list" maxlength="100">
+      <button type="button" class="combo-clear" id="searchClear" aria-label="Clear" hidden><span data-icon="x"></span></button>
+      <ul id="suggestList" class="suggest" role="listbox" aria-label="Known medicine names" hidden></ul>
+    </div>
+    <button type="submit" class="btn primary">Search</button>
+  </form>
+  <nav class="top-actions" aria-label="Main">
+    <a class="btn ghost small top-link" data-nav="today" href="#/today" title="Today"><span data-icon="today"></span>Today</a>
+    <a class="btn ghost small top-link" data-nav="family" href="#/family" title="Family"><span data-icon="users"></span>Family</a>
+    <a class="btn ghost small top-link" data-nav="ask" href="#/ask" title="Ask"><span data-icon="chat"></span>Ask</a>
+    <a class="btn ghost small top-link" id="libraryLink" data-nav="videos" href="#/videos" title="How-to videos"><span data-icon="video"></span>Videos</a>
+    <button type="button" class="btn small pharm-pill" id="pharmacistPill" hidden><span data-icon="shield"></span><span class="pp-text">Pharmacist</span></button>
+    <a class="icon-btn" data-nav="help" href="#/help" aria-label="Help and support" title="Help and support"><span data-icon="help"></span></a>
+    <button type="button" class="icon-btn" id="settingsButton" aria-label="Settings" title="Settings"><span data-icon="sliders"></span></button>
+    <button type="button" class="btn ghost small" id="quitButton" title="Close app" hidden><span data-icon="power"></span>Close app</button>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+  <!-- Home -->
+  <section id="homeView" class="view" aria-labelledby="homeTitle">
+    <div class="home-notes" id="homeNotes"></div>
+    <div class="home-notes" id="homeTip"></div>
+    <div class="hero">
+      <div class="hero-text">
+        <p class="eyebrow">Plain-language medicine information</p>
+        <h1 id="homeTitle">Know your medicine, in simple words.</h1>
+        <p class="lead">Search by brand or ingredient name, in English or Arabic. See what it is for, how to use it, and the warnings that matter, then follow the steps or watch a video.</p>
+        <div class="examples" id="examples" aria-label="Try an example"></div>
+      </div>
+      <div class="hero-art" id="heroArt" aria-hidden="true"></div>
+    </div>
+    <div class="home-notes" id="homeStart"></div>
+
+    <section class="block family-block" aria-labelledby="familyTitle">
+      <div class="block-head">
+        <div class="head-text">
+          <h2 id="familyTitle">Your family's medicines</h2>
+          <p class="block-note">Reminders with a tick, a camera check of the box, and the interactions between your own medicines.</p>
+        </div>
+        <a class="btn small" href="#/family"><span data-icon="users"></span>Family</a>
+      </div>
+      <div class="family-strip" id="familyStrip"></div>
+    </section>
+
+    <section class="block" id="recentBlock" hidden aria-labelledby="recentTitle">
+      <div class="block-head">
+        <h2 id="recentTitle">Recent searches</h2>
+        <button type="button" class="link-btn" id="clearRecent">Clear</button>
+      </div>
+      <div class="chips" id="recentList"></div>
+    </section>
+
+    <section class="block" aria-labelledby="libraryTitle">
+      <div class="block-head">
+        <div class="head-text">
+          <h2 id="libraryTitle">How-to videos</h2>
+          <p class="block-note">The most-viewed free videos for medicines used in a special way.</p>
+        </div>
+        <a class="btn small" href="#/videos"><span data-icon="video"></span>All videos</a>
+      </div>
+      <div class="group-grid" id="libraryGrid"></div>
+    </section>
+
+    <section class="block" aria-labelledby="guidesTitle">
+      <div class="block-head">
+        <h2 id="guidesTitle">Step-by-step guides</h2>
+        <p class="block-note">For medicines that come in a pen or an inhaler.</p>
+      </div>
+      <div class="guide-grid" id="guideGrid"></div>
+    </section>
+
+    <section class="block" aria-labelledby="howTitle">
+      <h2 id="howTitle">How it works</h2>
+      <ol class="how-steps">
+        <li><span class="how-num">1</span><div><strong>Search</strong><p>Type the name on your box. Arabic names like بنادول work too.</p></div></li>
+        <li><span class="how-num">2</span><div><strong>Pick your label</strong><p>Choose the one that matches your box: maker, form and strength.</p></div></li>
+        <li><span class="how-num">3</span><div><strong>Read, follow, watch</strong><p>Short summary first, then step-by-step pictures and videos.</p></div></li>
+      </ol>
+    </section>
+
+    <p class="safety-note"><span data-icon="info"></span>For learning only. It does not replace your doctor, your pharmacist or the leaflet in your box. In an emergency, call your local emergency number. <a href="#/sources">Where the facts come from</a></p>
+  </section>
+
+  <!-- One medicine -->
+  <section id="medicineView" class="view" hidden aria-labelledby="medTitle">
+    <div class="med-head">
+      <a class="back-btn" href="#/"><span data-icon="arrow-left"></span>Home</a>
+      <div class="med-title-row">
+        <h1 id="medTitle" dir="auto"></h1>
+        <div class="med-badges" id="medBadges"></div>
+      </div>
+      <p class="med-sub" id="medSub"></p>
+    </div>
+    <div class="tabs" role="tablist" id="tabs" aria-label="Sections">
+      <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-controls="panel-overview"><span data-icon="info"></span>Overview</button>
+      <button type="button" role="tab" id="tab-how" data-tab="how" aria-controls="panel-how"><span data-icon="steps"></span>How to use</button>
+      <button type="button" role="tab" id="tab-videos" data-tab="videos" aria-controls="panel-videos"><span data-icon="video"></span>Videos</button>
+      <button type="button" role="tab" id="tab-label" data-tab="label" aria-controls="panel-label"><span data-icon="book"></span>Full label</button>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0"></div>
+    <div class="panel" role="tabpanel" id="panel-how" aria-labelledby="tab-how" tabindex="0" hidden></div>
+    <div class="panel" role="tabpanel" id="panel-videos" aria-labelledby="tab-videos" tabindex="0" hidden></div>
+    <div class="panel" role="tabpanel" id="panel-label" aria-labelledby="tab-label" tabindex="0" hidden></div>
+  </section>
+
+  <!-- The how-to video library: #/videos, #/videos/<group>, #/videos/<kind of video> -->
+  <section id="libraryView" class="view" hidden aria-labelledby="libTitle">
+    <div class="med-head">
+      <a class="back-btn" id="libBack" href="#/"><span data-icon="arrow-left"></span>Home</a>
+      <h1 id="libTitle">How-to videos</h1>
+      <p class="med-sub" id="libSub"></p>
+    </div>
+    <nav class="lib-nav" id="libNav" aria-label="Kinds of medicine"></nav>
+    <div class="panel" id="libMain"></div>
+  </section>
+
+  <!-- Today: every dose of the day, with a tick (family.js) -->
+  <section id="todayView" class="view" hidden aria-label="Today">
+    <div class="view-main" id="todayMain"></div>
+  </section>
+
+  <!-- Family: people, their medicines, the box check and interactions (family.js) -->
+  <section id="familyView" class="view" hidden aria-label="Family">
+    <div class="view-main" id="familyMain"></div>
+  </section>
+
+  <!-- Ask: the AI helper (ask.js) -->
+  <section id="askView" class="view" hidden aria-label="Ask">
+    <div class="view-main" id="askMain"></div>
+  </section>
+
+  <!-- Sources: where the facts come from, and the names you taught the app (contents.js) -->
+  <section id="sourcesView" class="view" hidden aria-label="Sources">
+    <div class="view-main" id="sourcesMain"></div>
+  </section>
+
+  <!-- Pharmacist review, problem reports, privacy, help (safety.js) -->
+  <section id="reviewView" class="view" hidden aria-label="Pharmacist review">
+    <div class="view-main" id="reviewMain"></div>
+  </section>
+  <section id="reportsView" class="view" hidden aria-label="Problem reports">
+    <div class="view-main" id="reportsMain"></div>
+  </section>
+  <section id="privacyView" class="view" hidden aria-label="Privacy">
+    <div class="view-main" id="privacyMain"></div>
+  </section>
+  <section id="helpView" class="view" hidden aria-label="Help and support">
+    <div class="view-main" id="helpMain"></div>
+  </section>
+
+  <!-- Lessons and Getting started (learn.js) -->
+  <section id="learnView" class="view" hidden aria-label="Lessons">
+    <div class="view-main" id="learnMain"></div>
+  </section>
+
+  <!-- Shown after "Close app" in the browser -->
+  <section id="closedView" class="view closed" hidden>
+    <img src="static/icon.svg" alt="" width="72" height="72">
+    <h1>Medicine Guide is closed.</h1>
+    <p>You can close this browser tab now. To open the app again, double-click "Medicine Guide" in its folder.</p>
+  </section>
+</main>
+
+<!-- Settings -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close settings"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body">
+      <fieldset class="setting">
+        <legend>Look</legend>
+        <div class="segmented" role="radiogroup" aria-label="Colours" id="themeChoice">
+          <button type="button" role="radio" data-value="auto">Automatic</button>
+          <button type="button" role="radio" data-value="light">Light</button>
+          <button type="button" role="radio" data-value="dark">Dark</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting">
+        <legend>Text size</legend>
+        <div class="segmented" role="radiogroup" aria-label="Text size" id="textChoice">
+          <button type="button" role="radio" data-value="normal">Normal</button>
+          <button type="button" role="radio" data-value="large">Large</button>
+          <button type="button" role="radio" data-value="larger">Larger</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting">
+        <legend>Step-by-step guides</legend>
+        <label class="switch"><input type="checkbox" id="autoplayChoice"><span class="switch-ui" aria-hidden="true"></span>Play the steps automatically</label>
+        <label class="switch"><input type="checkbox" id="speakChoice"><span class="switch-ui" aria-hidden="true"></span>Read each step aloud</label>
+      </fieldset>
+      <fieldset class="setting">
+        <legend>Details for professionals</legend>
+        <label class="switch"><input type="checkbox" id="proChoice"><span class="switch-ui" aria-hidden="true"></span>Show details and sources (register numbers, ATC, NDC, drug classes)</label>
+        <button type="button" class="btn small" id="sourcesLink"><span data-icon="book"></span>Sources and the names you taught the app</button>
+      </fieldset>
+      <fieldset class="setting">
+        <legend>Safety, privacy and help</legend>
+        <div class="setting-links">
+          <button type="button" class="btn small" data-goto="#/review"><span data-icon="shield"></span>Pharmacist review</button>
+          <button type="button" class="btn small" data-goto="#/reports"><span data-icon="alert"></span>Problem reports</button>
+          <button type="button" class="btn small" data-goto="#/privacy"><span data-icon="lock"></span>Privacy</button>
+          <button type="button" class="btn small" data-goto="#/help"><span data-icon="help"></span>Help and support</button>
+          <button type="button" class="btn small" data-goto="#/learn"><span data-icon="steps"></span>Lessons and the tour</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting">
+        <legend>Internet connection</legend>
+        <div class="conn-row">
+          <button type="button" class="btn small" id="checkConnection"><span data-icon="refresh"></span>Check connection</button>
+          <ul class="conn-list" id="connectionResult" aria-live="polite"></ul>
+        </div>
+      </fieldset>
+      <fieldset class="setting">
+        <legend id="filesTitle">Your files</legend>
+        <p class="small-print">Your family's medicines, photos and ticks, saved videos, recent searches and settings (every version of the app uses this folder): <code id="dataFolder"></code></p>
+        <p class="small-print">Your own step photos and clips (for example <code>mounjaro_5.jpg</code>): <code id="mediaFolder"></code></p>
+      </fieldset>
+      <p class="small-print about" id="aboutText"></p>
+    </div>
+  </div>
+</div>
+
+<!-- On a phone: the menu at the bottom of the screen -->
+<nav class="tabbar" aria-label="Menu">
+  <a data-nav="home" href="#/"><span data-icon="home"></span>Home</a>
+  <a data-nav="today" href="#/today"><span data-icon="today"></span>Today</a>
+  <a data-nav="family" href="#/family"><span data-icon="users"></span>Family</a>
+  <a data-nav="ask" href="#/ask"><span data-icon="chat"></span>Ask</a>
+  <a data-nav="videos" href="#/videos"><span data-icon="video"></span>Videos</a>
+</nav>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p class="noscript">Medicine Guide needs JavaScript to show its screens.</p></noscript>
+</body>
+</html>

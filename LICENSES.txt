@@ -1,0 +1,50 @@
+Medicine Guide, iPhone edition: parts made by others
+=====================================================
+
+The iPhone edition runs Medicine Guide's own code with these free parts, unchanged. Each keeps its own
+license; the full texts are at the links (the Python wheels also carry their license files inside them).
+
+Pyodide 314.0.8 (Python 3.14 for web pages)            Mozilla Public License 2.0
+  https://github.com/pyodide/pyodide                    (source code: https://github.com/pyodide/pyodide)
+  It includes the Python standard library:              Python Software Foundation License
+  https://docs.python.org/3/license.html
+
+requests 2.33.1                                         Apache License 2.0 (license and NOTICE in the wheel)
+  https://github.com/psf/requests
+urllib3 2.6.3                                           MIT License
+  https://github.com/urllib3/urllib3
+idna 3.11                                               BSD 3-Clause License
+  https://github.com/kjd/idna
+charset-normalizer 3.4.7                                MIT License
+  https://github.com/jawah/charset_normalizer
+certifi 2026.4.22                                       Mozilla Public License 2.0
+  https://github.com/certifi/python-certifi             (source code at this link)
+
+zxing-wasm 3.1.7 (reads the code on medicine boxes)    MIT License
+  https://github.com/Sec-ant/zxing-wasm
+  It is built from ZXing-C++:                           Apache License 2.0
+  https://github.com/zxing-cpp/zxing-cpp
+
+zxing-wasm's license:
+
+MIT License
+
+Copyright (c) 2023 Ze-Zheng Wu
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

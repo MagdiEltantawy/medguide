@@ -1,0 +1,13 @@
+{
+ "version": "6.0",
+ "build": "2ae3a09bb3",
+ "app": "app-30e65d5ab3.zip",
+ "wheels": [
+  "certifi-2026.4.22-py3-none-any.whl",
+  "charset_normalizer-3.4.7-py3-none-any.whl",
+  "idna-3.11-py3-none-any.whl",
+  "requests-2.33.1-py3-none-any.whl",
+  "urllib3-2.6.3-py3-none-any.whl"
+ ],
+ "relay": ""
+}
