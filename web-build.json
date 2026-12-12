@@ -1,7 +1,7 @@
 {
- "version": "6.0",
- "build": "2ae3a09bb3",
- "app": "app-30e65d5ab3.zip",
+ "version": "6.0.1",
+ "build": "aa1694f578",
+ "app": "app-cd42747e36.zip",
  "wheels": [
   "certifi-2026.4.22-py3-none-any.whl",
   "charset_normalizer-3.4.7-py3-none-any.whl",
