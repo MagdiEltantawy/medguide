@@ -1,4 +1,4 @@
-/* Medicine Guide: the screens.
+/* Tabella: the screens.
  *
  * Everything you see is built here with plain JavaScript (no frameworks). Text from the FDA
  * and from YouTube is always placed with textContent, never as HTML, so it can't run code.
@@ -12,6 +12,11 @@
   const ENGINE = window.MedGuideEngine || null;
   const WEB = !!ENGINE;
   if (WEB) document.documentElement.setAttribute("data-web", "");   // style.css hides Mac-only buttons
+  // The App Store edition (storebuild.py marks the page): an iPhone app, with the iPhone's own reminders, backup and
+  // Share sheet (native.js). It has no AI helper, pharmacist mode or calendar files: its engine refuses them too.
+  const STORE = WEB && document.documentElement.hasAttribute("data-store");
+  const NATIVE = STORE && window.TabellaNative && window.TabellaNative.available ? window.TabellaNative : null;
+  const STORE_HIDDEN = new Set(["ask", "review", "share", "feedback"]);     // and "reports" when it was made without a support address
   // Phone mode: this page came from the Mac over Wi-Fi (an address like 192.168.1.23, not "this computer").
   const REMOTE = !WEB && !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
   // iPhone, iPad or Android: you tap, and touch and hold, instead of clicking and pressing keys.
@@ -22,6 +27,14 @@
   const TABS = ["overview", "how", "videos", "label"];
   const EXAMPLES = ["Panadol", "Symbicort", "Ozempic", "Ventolin", "Augmentin", "بنادول"];
   const OTHER_NAMES = { acetaminophen: "paracetamol", albuterol: "salbutamol" };
+
+  // English or Arabic (i18n.js): t() says a text in the person's language, tf() one with values in it.
+  const I18N = window.TabellaI18n || { lang: "en", isArabic: false, t: (text) => text, tf: (text, ...values) =>
+    text.replace(/\{(\d)\}/g, (all, n) => String(values[Number(n) - 1] ?? "")), plural: (count, word, words) =>
+    `${count} ${count === 1 ? word : words || word + "s"}`, translateDom() {}, ready() {}, remember() {},
+    months: null, days: null };
+  const { t, tf } = I18N;
+  const ARABIC = I18N.isArabic;
 
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
@@ -81,6 +94,7 @@
     volume: '<path d="M4 9.5v5h4l5 4v-13l-5 4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
     replay: '<path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 4v5h5"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     food: '<path d="M5.5 3v5a2 2 0 0 0 4 0V3M7.5 3v5M7.5 10v11"/><path d="M17.5 21V3c-2.3 1.6-3.2 4.6-3.2 8.5h3.2"/>',
     ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
     shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
@@ -122,12 +136,16 @@
     spray: '<rect x="7" y="9" width="10" height="12" rx="2.5"/><path d="M10 9V6h4v3M11 6V3h2v3M17.5 4.5l2-1M17.5 7l2.5 0"/>',
     tube: '<path d="M5 4h14l-2 13H7z"/><path d="M9.5 17h5v2.5a1.5 1.5 0 0 1-1.5 1.5h-2a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8 8h8"/>',
     sachet: '<path d="M5 3.5h14v17H5z"/><path d="M5 7h14M8 3.5l1 1.5 1-1.5 1 1.5 1-1.5 1 1.5 1-1.5 1 1.5 1-1.5"/><path d="M9 12h6M9 15h4"/>',
+    star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',        // feedback (share.js)
+    // vitamins and supplements (supplements.js)
+    leaf: '<path d="M5 19c0-8 5.5-13.5 15-14-.4 9.6-6 15-14 15"/><path d="M5 19c3-4 6.5-7 10-9"/>',
   };
 
+  const FLIP = new Set(["arrow-left", "prev", "next"]);      // arrows that point the other way when the page reads right to left
   function icon(name, extra) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", "icon" + (extra ? " " + extra : ""));
+    svg.setAttribute("class", "icon" + (FLIP.has(name) ? " flip" : "") + (extra ? " " + extra : ""));
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
     svg.innerHTML = ICONS[name] || "";
@@ -139,27 +157,35 @@
 
   // ---------- building the page ----------
 
+  // The app's own words are said in the person's language as the page is built (see i18n.js). Text that
+  // must stay as it is (a medicine's name, the FDA label, your own notes) is built with translate: "no".
+  const SAID = new Set(["placeholder", "aria-label", "title", "alt"]);
   function el(tag, props) {
     const node = document.createElement(tag);
+    const keep = !!props && props.translate === "no";
+    const say = (text) => (keep || !ARABIC ? text : t(text));
     for (const [key, value] of Object.entries(props || {})) {
       if (value === undefined || value === null || value === false) continue;
       if (key === "class") node.className = value;
-      else if (key === "text") node.textContent = value;
+      else if (key === "text") node.textContent = say(String(value));
       else if (key === "dataset") Object.assign(node.dataset, value);
       else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
-      else node.setAttribute(key, value === true ? "" : String(value));
+      else node.setAttribute(key, value === true ? "" : SAID.has(key) ? say(String(value)) : String(value));
     }
     for (const child of Array.prototype.slice.call(arguments, 2).flat(Infinity)) {
       if (child === undefined || child === null || child === false) continue;
-      node.append(child instanceof Node ? child : String(child));
+      node.append(child instanceof Node ? child : say(String(child)));
     }
     return node;
   }
   const button = (props, ...children) => el("button", Object.assign({ type: "button" }, props), ...children);
 
   // Like node.replaceChildren(), but lists are opened up and empty values are skipped (never shown as "null").
+  // Plain text is said in the person's language, as el() does (unless the node is marked translate="no").
   function fill(node, ...children) {
-    node.replaceChildren(...children.flat(Infinity).filter((child) => child !== undefined && child !== null && child !== false));
+    const keep = !ARABIC || node.getAttribute("translate") === "no";
+    node.replaceChildren(...children.flat(Infinity).filter((child) => child !== undefined && child !== null && child !== false)
+      .map((child) => (child instanceof Node || keep ? child : t(String(child)))));
     return node;
   }
 
@@ -174,7 +200,7 @@
   function titleCase(text) {
     return String(text || "").split(" ").map((word) => word.slice(0, 1).toUpperCase() + word.slice(1)).join(" ");
   }
-  function plural(count, word) { return `${count} ${word}${count === 1 ? "" : "s"}`; }
+  function plural(count, word, words) { return I18N.plural(count, word, words); }
   function isTyping(target) {
     return target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
   }
@@ -241,10 +267,10 @@
     try {
       response = await send(method, url, options);
     } catch (error) {
-      throw new ApiError(WEB ? (error && error.message) || "The app's engine stopped. Close the app and open it again."
+      throw new ApiError(t(WEB ? (error && error.message) || "The app's engine stopped. Close the app and open it again."
         : REMOTE
-        ? "Can't reach Medicine Guide on your Mac. Check that it is running there, and that this phone is on the same Wi-Fi."
-        : "The app is not answering. If you closed its Terminal window, start Medicine Guide again.");
+        ? "Can't reach Tabella on your Mac. Check that it is running there, and that this phone is on the same Wi-Fi."
+        : "The app is not answering. If you closed its Terminal window, start Tabella again."));
     }
     const data = response.data;
     // Pharmacist mode is needed: ask for the PIN (or set it up), then try once more.
@@ -252,7 +278,7 @@
       state.pharmacistSession = "";
       if (await hooks.unlock(data.pharmacist, data.error)) return request(method, path, params, body, true);
     }
-    if (!response.ok) throw new ApiError((data && data.error) || `Something went wrong (error ${response.status}). Please try again.`);
+    if (!response.ok) throw new ApiError(t((data && data.error) || `Something went wrong (error ${response.status}). Please try again.`));
     return data || {};
   }
   const api = {
@@ -326,6 +352,14 @@
 
   // Save or share a file the engine made (a copy of everything, a spreadsheet, a calendar file).
   async function saveFile(file) {
+    if (NATIVE) {                        // the App Store edition: the iPhone's own Share sheet
+      try {
+        const done = await NATIVE.shareFile(file);
+        if (done) return done;
+      } catch (error) {
+        console.warn("Share sheet:", error);
+      }
+    }
     const blob = fileBlob(file);
     if (TOUCH && navigator.canShare && typeof File === "function") {
       const shared = new File([blob], file.name, { type: file.type });
@@ -443,6 +477,32 @@
     $("#checkConnection").addEventListener("click", checkConnection);
   }
 
+  // ---------- language ----------
+
+  // The ع button at the top, and Settings → Language. The Mac's window keeps its choice in its settings;
+  // a phone (phone mode or the iPhone edition) keeps its own. The page starts again in the new language.
+  function setupLanguage() {
+    const switcher = $("#languageButton");
+    if (ARABIC) {
+      switcher.setAttribute("lang", "en");
+      switcher.setAttribute("title", "English");
+      switcher.setAttribute("aria-label", "English: read the app in English");
+      $(".lang-mark", switcher).textContent = "EN";
+    }
+    switcher.addEventListener("click", () => chooseLanguage(ARABIC ? "en" : "ar"));
+    $$("#languageChoice button").forEach((choice) => {
+      choice.setAttribute("aria-checked", String(choice.dataset.value === I18N.lang));
+      choice.addEventListener("click", () => chooseLanguage(choice.dataset.value));
+    });
+  }
+
+  async function chooseLanguage(language) {
+    if (language === I18N.lang) return;
+    if (!WEB && !REMOTE && !(await saveSetting({ language }))) return;
+    I18N.remember(language);
+    location.reload();
+  }
+
   let checking = false;
   async function checkConnection() {
     if (checking) return;              // (not "disabled": that would take the keyboard focus away)
@@ -486,10 +546,28 @@
     probe.src = found[1];
   }
 
+  // "Popular searches": the first ones, then the others after "Show more" (popular.py).
+  function renderPopular(popular, all) {
+    const names = popular ? popular.medicines : [];
+    $("#popularBlock").hidden = !names.length;
+    const chips = (all ? names : names.slice(0, popular ? popular.first : 0)).map((name) =>
+      button({ class: "chip", onClick: () => go(name) }, icon("pill"), name[0].toUpperCase() + name.slice(1)));
+    if (names.length > chips.length) {
+      chips.push(button({ class: "chip more", onClick: () => {
+        renderPopular(popular, true);
+        const next = $("#popularList").children[popular.first];
+        if (next) next.focus();
+      } }, `Show ${names.length - chips.length} more`));
+    }
+    $("#popularList").replaceChildren(...chips);
+  }
+
   function renderHome() {
     const start = state.start || { guides: [], recent: [], library: [] };
     if (state.parts.safety) fill($("#homeNotes"), state.parts.safety.homeNotes(start));
     if (state.parts.learn) state.parts.learn.fillHome(start);
+    if (state.parts.supplements) state.parts.supplements.fillHome();
+    if (state.parts.share && !STORE) state.parts.share.fillHome(start);
     fill($("#examples"),
       el("span", { class: "label", text: "Try:" }),
       EXAMPLES.map((name) => button({ class: "chip", dir: "auto", onClick: () => go(name) }, name)));
@@ -499,6 +577,8 @@
     $("#recentBlock").hidden = !start.recent.length;
     $("#recentList").replaceChildren(...start.recent.map((name) =>
       button({ class: "chip", dir: "auto", onClick: () => go(name) }, icon("clock"), name)));
+
+    renderPopular(start.popular);
 
     $("#guideGrid").replaceChildren(...start.guides.map((guide) => {
       const art = el("div", { class: "guide-thumb" });
@@ -533,7 +613,9 @@
           el("a", { class: "btn primary", href: "#/today" }, icon("today"), "Today's doses"),
           el("a", { class: "btn", href: "#/ask" }, icon("chat"), "Ask"))]
         : el("div", { class: "strip-empty" },
-          el("p", { text: "Add each person's medicines, with a photo of the real pill and box. The app reminds you, lets you tick each dose, checks the box with the camera and warns about interactions." }),
+          el("p", { text: STORE
+            ? "Add each person's medicines, with a photo of the real pill and box. The app reminds you, lets you tick each dose, checks the box with the camera and shows what the labels say about taking medicines together."
+            : "Add each person's medicines, with a photo of the real pill and box. The app reminds you, lets you tick each dose, checks the box with the camera and warns about interactions." }),
           el("div", { class: "strip-actions" },
             el("a", { class: "btn primary", href: "#/family" }, icon("users"), "Add your family"),
             el("a", { class: "btn", href: "#/ask" }, icon("chat"), "Ask the AI helper"))));
@@ -556,7 +638,11 @@
   function report(where) {
     if (hooks.report) hooks.report(where);
   }
+  function storeReports() {
+    return !STORE || !!(state.start && state.start.store && state.start.store.reports);
+  }
   function reportButton(where, text) {
+    if (!storeReports()) return null;
     return button({ class: "link-btn report-link", onClick: () => report(where) }, icon("alert"), text || "Report a problem");
   }
 
@@ -572,7 +658,7 @@
     state.medSeq += 1;                       // a medicine that is still loading is not shown
     state.libSeq += 1;
     showView("homeView");
-    document.title = "Medicine Guide";
+    document.title = "Tabella";
     $("#searchInput").value = "";
     $("#searchClear").hidden = true;
     try {
@@ -585,7 +671,7 @@
 
   // Which menu item (top bar, and the tab bar on a phone) belongs to each screen.
   const NAV = { homeView: "home", medicineView: "home", todayView: "today", familyView: "family", askView: "ask", libraryView: "videos",
-    helpView: "help", learnView: "help" };
+    helpView: "help", learnView: "help", supplementsView: "home", shareView: "home", feedbackView: "home" };
 
   function showView(id) {
     $$(".view").forEach((view) => { view.hidden = view.id !== id; });
@@ -604,7 +690,7 @@
     const input = $("#searchInput"), list = $("#suggestList"), clear = $("#searchClear");
     // The full hint does not fit an iPhone's search box, so narrow screens get a short one.
     const longHint = input.placeholder, narrow = window.matchMedia("(max-width: 480px)");
-    const fitHint = () => { input.placeholder = narrow.matches ? "Name, like Panadol" : longHint; };
+    const fitHint = () => { input.placeholder = narrow.matches ? t("Name, like paracetamol") : longHint; };
     fitHint();
     narrow.addEventListener("change", fitHint);
 
@@ -651,7 +737,8 @@
         el("span", { class: "s-name", text: titleCase(item.name) }),
         el("span", { class: "s-search", text: item.search !== item.name ? item.search : "" }),
         item.guide ? el("span", { class: "badge primary", text: "Guide" }) : null,
-        item.video ? el("span", { class: "badge info", text: "Video" }) : null)));
+        item.video ? el("span", { class: "badge info", text: "Video" }) : null,
+        item.supplement ? el("span", { class: "badge supp" }, icon("leaf"), "Supplement") : null)));
       list.hidden = !search.options.length;
       input.setAttribute("aria-expanded", String(!list.hidden));
     };
@@ -717,7 +804,8 @@
     }
     if (parts[0] === "videos") return { view: "library", key: parts[1] || "" };
     const part = Object.values(state.parts).find((item) => item.views.includes(parts[0]));
-    if (part) {
+    const left = STORE && (STORE_HIDDEN.has(parts[0]) || (parts[0] === "reports" && !storeReports()));
+    if (part && !left) {
       return { view: "part", part, parts: parts.map((piece) => { try { return decodeURIComponent(piece); } catch (error) { return ""; } }) };
     }
     return { view: "home" };
@@ -755,6 +843,7 @@
 
   async function openMedicine(query, tab) {
     const seq = ++state.medSeq;
+    state.labelSeq += 1;                     // a label still loading for the last medicine is dropped when it comes
     stopActivity();
     Object.assign(state, { med: null, label: null, labelId: "", labelFail: "", labelLoading: false, pickerOpen: false, medArea: null,
       contents: null, saudiAll: false, same: null, findSaudi: null });
@@ -764,7 +853,7 @@
     $("#searchClear").hidden = false;
     $("#medTitle").textContent = titleCase(query);
     $("#medBadges").replaceChildren();
-    $("#medSub").textContent = "Looking it up ...";
+    $("#medSub").textContent = t("Looking it up ...");
     $("#tab-how").hidden = true;
     selectTab("overview", false);
     $("#panel-overview").replaceChildren(loading("Searching medicine labels ..."), skeleton());
@@ -781,9 +870,10 @@
       return;
     }
     if (seq !== state.medSeq) return;
+    if (data.supplementList) { location.replace("#/supplements"); return; }      // "vitamins", "مكملات": the list
     data.query = query;
     state.med = data;
-    document.title = `${data.name} · Medicine Guide`;
+    document.title = `${data.name} · Tabella`;
     $("#tab-how").hidden = !data.guide;
     renderHead();
     renderOverview();
@@ -796,7 +886,9 @@
 
   function renderHead() {
     const data = state.med;
+    if (!data || data.failed) return;
     $("#medTitle").textContent = data.name;
+    if (data.supplement) return renderSupplementHead();
     const badges = [];
     if (data.guide) badges.push(el("span", { class: "badge primary" }, icon("steps"), "Step-by-step guide"));
     if (state.label && state.label.summary.kind) {
@@ -813,14 +905,23 @@
     if (other && other === data.name.toLowerCase()) {
       sub.push("In the US it is called ", el("strong", { text: data.search }), ".");
     } else if (data.search && data.search !== data.name.toLowerCase()) {
-      sub.push("Contains ", el("strong", { text: data.search }), other ? ` (also called ${other})` : "", ".");
+      sub.push("Contains ", el("strong", { text: data.search }), other ? tf(" (also called {1})", other) : "", ".");
     } else if (labelGeneric(data) && labelGeneric(data) !== data.name.toLowerCase()) {      // a brand: Motrin -> ibuprofen
       const generic = labelGeneric(data), also = otherName(generic);
-      sub.push("Contains ", el("strong", { text: generic }), also ? ` (also called ${also})` : "", ".");
+      sub.push("Contains ", el("strong", { text: generic }), also ? tf(" (also called {1})", also) : "", ".");
     } else {
       sub.push("Medicine information in plain words.");
     }
-    $("#medSub").replaceChildren(...sub);
+    fill($("#medSub"), sub);
+  }
+
+  function renderSupplementHead() {
+    const data = state.med, s = data.supplement;
+    $("#medBadges").replaceChildren(el("span", { class: "badge supp" }, icon("leaf"), "Supplement"));   // (Draft: on the card)
+    const sub = [];
+    if (data.typed && data.typed !== data.name.toLowerCase()) sub.push("You typed ", el("bdi", { text: data.typed }), ". ");
+    sub.push("In Vitamins and supplements, under ", el("a", { href: `#/supplements/${s.group}`, text: s.groupTitle }), ".");
+    fill($("#medSub"), sub);
   }
 
   function selectTab(name, updateHash) {
@@ -850,7 +951,8 @@
       const index = tabs.indexOf(document.activeElement);
       if (index < 0) return;
       event.preventDefault();
-      let next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+      const ahead = ARABIC ? -1 : 1;           // right to left in Arabic: the left arrow goes to the next tab
+      let next = { ArrowRight: index + ahead, ArrowLeft: index - ahead, Home: 0, End: tabs.length - 1 }[event.key];
       next = (next + tabs.length) % tabs.length;
       tabs[next].focus();
       selectTab(tabs[next].dataset.tab);
@@ -861,6 +963,7 @@
 
   function renderOverview() {
     const data = state.med;
+    if (data.supplement && state.parts.supplements) return renderSupplementOverview();
     const parts = [];
     if (data.guide) parts.push(guideCallout(data.guide));
     else if (data.guideHidden) parts.push(note("info", "", "A step-by-step guide for this medicine is waiting to be checked by a pharmacist, so it is hidden for now."));
@@ -870,7 +973,12 @@
         `These are the US labels of its ingredient, ${data.viaSaudi.search}. The product is on the Saudi (SFDA) list below.`));
     }
     const extra = state.parts.contents;            // contents.js: what's in it, brand names, details for professionals
-    if (extra) parts.push(extra.whatsInCard(data) || el("div", { id: "whatsIn", hidden: true }));
+    if (extra) {
+      const whatsIn = extra.whatsInCard(data) || el("div", { id: "whatsIn", hidden: true });
+      const strengths = extra.strengthsCard(data) || el("div", { id: "strengthsCard", hidden: true });
+      const byName = data.saudi && (data.saudi.by === "trade" || data.saudi.by === "taught") && data.saudi.products.length;
+      parts.push(...(byName ? [whatsIn, strengths] : [strengths, whatsIn]));     // an ingredient's page: all its strengths first
+    }
     parts.push(el("div", { id: "labelArea", class: "panel" }));
     parts.push(extra ? (extra.saudiCard(data, addToMine) || el("div", { id: "saudiCard", hidden: true })) : saudiCard(data));
     parts.push(el("div", { class: "action-row" },
@@ -887,6 +995,30 @@
     $("#panel-overview").replaceChildren(...parts);
     renderLabelArea();
     renderVideoCallout();
+  }
+
+  // A supplement's page (supplements.js): its card, the Saudi products with its ingredient, and the US labels
+  // of real medicines with it (only some, like vitamin B12 injections). No "What's in it": that is for medicines.
+  function renderSupplementOverview() {
+    const data = state.med, supp = state.parts.supplements, extra = state.parts.contents;
+    const saudi = data.saudi || { products: [] };
+    let saudiPart = null;
+    if (saudi.error) saudiPart = el("p", { class: "small-print with-icon" }, icon("info"), `The Saudi (SFDA) list could not be searched: ${saudi.error}`);
+    else if (saudi.products.length) saudiPart = extra ? extra.saudiCard(data, addToMine) : saudiCard(data);
+    $("#panel-overview").replaceChildren(...[
+      supp.card(data),
+      extra ? extra.strengthsCard(data) : null,
+      el("div", { id: "labelArea" }),
+      saudiPart,
+      el("div", { class: "action-row" },
+        button({ class: "btn", onClick: () => addToMine(null) }, icon("plus"), "Add to My medicines"),
+        el("a", { class: "btn", href: "#/supplements" }, icon("leaf"), "All supplements"),
+        button({ class: "btn", onClick: () => openOutside(MEDSCAPE_URL) }, icon("external"), "Interactions on Medscape")),
+      el("p", { class: "small-print", text: "In My medicines, a supplement gets reminders and the interaction check, like a medicine." }),
+      supp.general(data.supplement.general),
+      supp.sourceNote(data),
+    ].filter(Boolean));
+    renderLabelArea();
   }
 
   // Put a fresh "What's in it" card or Saudi card in place of the old one (contents.js calls these).
@@ -935,8 +1067,9 @@
         el("span", { class: "small-print", text: saudi.by === "scientific" ? "Products with this ingredient" : "Products with this name" })),
       el("div", { class: "saudi-list" }, saudi.products.map((product) => el("div", { class: "saudi-row" },
         el("div", { class: "sr-text" }, el("strong", { text: product.trade }),
-          el("span", { text: [product.scientific, product.strength ? `strength ${product.strength}` : "", product.form].filter(Boolean).join(" · ") })),
-        product.price ? el("span", { class: "sr-price", text: `${product.price} SAR` }) : null,
+          el("span", { translate: "no",
+            text: [I18N.bidi(product.scientific), product.strength ? tf("strength {1}", product.strength) : "", I18N.form(product.form)].filter(Boolean).join(" · ") })),
+        product.price ? el("span", { class: "sr-price", text: tf("{1} SAR", product.price) }) : null,
         button({ class: "btn small", onClick: () => addToMine(product) }, icon("plus"), "Add to My medicines")))),
       saudi.more ? el("p", { class: "small-print", text: "More products have this name. Type the full name on your box to see fewer." }) : null,
       el("p", { class: "small-print", text: "From the SFDA Drugs List (sfda.gov.sa), searched just now. Prices are in Saudi riyals." }));
@@ -952,7 +1085,8 @@
           strength: product.strength, form: product.form, price: product.price, strengthUnit: product.strengthUnit || "",
           route: product.route || "", legal: product.legal || "", storage: product.storage || "", atc: product.atc || [],
           size: product.size || "", sizeUnit: product.sizeUnit || "", packageType: product.packageType || "" } }
-      : { name: titleCase(data.name), scientific: data.search && data.search !== data.name.toLowerCase() ? data.search : "" };
+      : data.supplement ? { name: data.supplement.name, scientific: data.supplement.scientific }
+        : { name: titleCase(data.name), scientific: data.search && data.search !== data.name.toLowerCase() ? data.search : "" };
     location.hash = "#/family/add";
   }
 
@@ -1002,6 +1136,10 @@
     const area = $("#labelArea");
     const data = state.med;
     if (!area || !data) return;
+    if (data.supplement && state.parts.supplements) {
+      area.replaceChildren(state.parts.supplements.labelLine(data, () => selectTab("label")));
+      return;
+    }
     if (data.labelError) {
       area.replaceChildren(note("danger", "Medicine labels could not be loaded", [data.labelError,
         data.guide ? "The step-by-step guide still works without internet." : ""],
@@ -1016,13 +1154,22 @@
     const parts = [labelPicker(), extra ? extra.usLine() : null];
     if (state.labelLoading) parts.push(el("div", { class: "quick-grid" }, skeleton(), skeleton(), skeleton()));
     else if (state.labelFail) parts.push(errorNote(state.labelFail, () => loadLabel(state.labelId)));
-    else if (state.label) parts.push(whenCard(state.label.when), quickCards(state.label), extra ? extra.proUsCard() : null);
+    else if (state.label) {
+      parts.push(el("div", { id: "overviewArabic" }, arabicBar("overview")), whenCard(state.label.when), quickCards(state.label),
+        extra ? extra.proUsCard() : null);
+    }
     fill(area, parts);
   }
 
   // short: the Full label tab, where "what to do" (on the overview) is not repeated.
   function noLabelBox(short) {
     const data = state.med;
+    if (data.supplement) {
+      return el("div", { class: "empty" },
+        el("h3", { text: "No US drug label" }),
+        el("p", { text: data.supplement.noLabel }),
+        el("div", { class: "note-actions" }, button({ class: "btn small", onClick: () => selectTab("overview") }, icon("leaf"), "Read the card on the Overview")));
+    }
     const found = data.guide || (data.saudi && data.saudi.products.length);
     if (short && state.parts.contents && data.links && !found) {
       return el("div", { class: "empty" },
@@ -1048,19 +1195,20 @@
     const toggle = many ? button({
       class: "btn small", "aria-expanded": String(state.pickerOpen), "aria-controls": "pickerList",
       onClick: () => { state.pickerOpen = !state.pickerOpen; renderLabelArea(); },
-    }, state.pickerOpen ? "Hide the list" : `Choose another (${data.labels.length})`) : null;
+    }, state.pickerOpen ? "Hide the list" : tf("Choose another ({1})", data.labels.length)) : null;
 
     const parts = [el("div", { class: "picker-current" },
       el("div", { class: "pc-text" },
         el("span", { class: "pc-label", text: "Showing the label of" }),
-        el("span", { class: "pc-name", text: `${current.brand} by ${current.maker}` }),
-        el("span", { class: "pc-meta", text: [current.kind, current.route, `updated ${current.date}`].filter(Boolean).join(" · ") })),
+        el("span", { class: "pc-name", translate: "no", text: tf("{1} by {2}", current.brand, current.maker) }),
+        el("span", { class: "pc-meta", translate: "no",
+          text: [t(current.kind), t(current.route), current.date ? tf("updated {1}", niceDate(current.date)) : ""].filter(Boolean).join(" · ") })),
       toggle)];
     if (state.pickerOpen && many) {
       parts.push(el("div", { class: "picker-list", id: "pickerList", role: "group", "aria-label": "Labels to choose from" },
         el("p", { class: "picker-hint", text: "Pick the one that matches your box: the maker, the form (tablet, pen, inhaler ...) and the strength. These are US labels." }),
         data.labels.map((label) => labelOption(label, label.setId === current.setId)),
-        data.more ? el("p", { class: "small-print", text: `Showing the ${data.labels.length} closest matches.` }) : null));
+        data.more ? el("p", { class: "small-print", text: tf("Showing the {1} closest matches.", data.labels.length) }) : null));
     }
     return el("div", { class: "picker" }, parts);
   }
@@ -1072,7 +1220,7 @@
       label.original ? el("span", { class: "badge primary", text: "Maker's own label" }) : null,
       label.hasMedguide ? el("span", { class: "badge", text: "Patient leaflet" }) : null,
       label.hasInstructions ? el("span", { class: "badge", text: "Instructions for use" }) : null,
-      el("span", { class: "badge", text: `Updated ${label.date}` }),
+      el("span", { class: "badge", text: tf("Updated {1}", niceDate(label.date)) }),
     ];
     return button({
       class: "label-option", "aria-pressed": String(chosen),
@@ -1094,9 +1242,11 @@
     renderVideoCallout();                    // another label can be another device
     if (state.tab === "videos") loadTechniques();
     try {
-      const detail = await api.get("/api/label", { id: setId });
+      const detail = await api.get("/api/label", ARABIC ? { id: setId, lang: "ar" } : { id: setId });
       if (seq !== state.labelSeq) return;
       state.label = detail;
+      keepArabic(detail.arabic);               // the label text already put into Arabic (on the Mac)
+      arabic.on = detail.arabicOn || "";       // when (the newest), shown with it
     } catch (error) {
       if (seq !== state.labelSeq) return;
       state.labelFail = error.message;
@@ -1105,6 +1255,7 @@
     renderHead();
     renderLabelArea();
     renderLabelPanel();
+    prepareArabic(state.label);
   }
 
   // What is in this label's products: each ingredient's strength (FDA NDC Directory).
@@ -1130,7 +1281,7 @@
     return el("div", { class: "quick-grid" }, detail.quick.map((card) =>
       el("article", { class: `card quick-card ${card.tone || ""}` },
         el("h3", {}, icon(card.tone ? "alert" : icons[card.title] || "info"), card.title),
-        paragraphs(card.lines || [], "", "qc-body"),
+        paragraphs(card.lines || [], "", "qc-body", card.ids),
         card.source ? el("p", { class: "source", text: card.source }) : null,
         (card.lines || [])[0] === "Not listed on this label." ? el("p", { class: "small-print", text: "Check the leaflet in your box, or ask your pharmacist." }) : null,
         card.section ? el("p", { class: "source pro-only", text: `Label section: ${sectionTitle(detail, card.section)}` }) : null,
@@ -1153,7 +1304,7 @@
     for (const [start, end] of (quote.marks || []).slice().sort((a, b) => a[0] - b[0])) {
       if (start < at || end > text.length || end <= start) continue;
       if (start > at) parts.push(text.slice(at, start));
-      parts.push(el("mark", { text: text.slice(start, end) }));
+      parts.push(el("mark", { translate: "no", text: text.slice(start, end) }));
       at = end;
     }
     parts.push(text.slice(at));
@@ -1169,6 +1320,22 @@
         hint ? el("span", { class: "when-hint", text: hint }) : null));
   }
 
+  // "Once a day, in the morning": the server joins the pieces in English. In Arabic, each piece is said on its own
+  // ("once or twice a day" -> "once a day" or "twice a day") and the pieces are joined with an Arabic comma.
+  function timeWords(text) {
+    if (!ARABIC || !text) return text;
+    const whole = t(text);
+    if (whole !== text) return whole;
+    const said = (part) => {
+      const found = t(part);
+      if (found !== part || !part.includes(" or ")) return found;
+      const daily = part.endsWith(" a day");
+      return (daily ? part.slice(0, -" a day".length) : part).split(" or ")
+        .map((piece) => t(daily ? `${piece} a day` : piece)).join(" أو ");
+    };
+    return text.split(", ").map((part, index) => said(index ? part : part.charAt(0).toLowerCase() + part.slice(1))).join("، ");
+  }
+
   function whenCard(when) {
     if (!when) return null;
     const food = when.food || {};
@@ -1176,7 +1343,7 @@
     const avoid = when.avoid || [];
     const rows = [];
     if (food.key || when.swallowed) rows.push(whenRow("food", "food", "Food", food.text, food.hint, !food.key));
-    rows.push(whenRow("time", "clock", "Best time", time.text || "Not stated on this label",
+    rows.push(whenRow("time", "clock", "Best time", timeWords(time.text) || "Not stated on this label",
       time.note || (time.text ? "" : "Follow your prescription, or ask your pharmacist."), !time.text));
     if (avoid.length) {
       rows.push(whenRow("avoid", "ban", "Avoid or limit",
@@ -1205,7 +1372,7 @@
         el("summary", {}, `The label's own words (${words.length})`),
         el("ul", {}, words.map(({ quote, tags }) => el("li", {},
           el("span", { class: "ww-tags" }, tags.map((tag) => el("span", { class: "badge", text: tag }))),
-          el("q", {}, markedText(quote)),
+          arabicOf(quote.id) ? el("q", AR_TEXT, arabicOf(quote.id)) : el("q", ENGLISH, markedText(quote)),
           quote.field ? button({ class: "link-btn ww-from", onClick: () => openSection(quote.field) }, `From: ${quote.section}`)
             : el("span", { class: "ww-from", text: `From: ${quote.section}` }))))) : null,
       el("p", { class: "source", text: "Read from this label. What your doctor or pharmacist told you comes first." }));
@@ -1241,7 +1408,8 @@
     const head = el("div", { class: "label-head" },
       el("div", { class: "lh-text" },
         el("h2", { text: s.brand }),
-        el("p", { class: "lh-meta", text: [s.generic, s.maker, s.kind, `updated ${s.date}`].filter(Boolean).join(" · ") })),
+        el("p", { class: "lh-meta", translate: "no",
+          text: [I18N.bidi(s.generic), I18N.bidi(s.maker), t(s.kind), s.date ? tf("updated {1}", niceDate(s.date)) : ""].filter(Boolean).join(" · ") })),
       el("div", { class: "lh-actions" },
         detail.dailymed ? button({ class: "btn small", onClick: () => openOutside(detail.dailymed) }, icon("external"), "Official label (DailyMed)") : null,
         button({ class: "btn small", onClick: () => openOutside(MEDSCAPE_URL) }, icon("external"), "Interactions on Medscape")));
@@ -1255,17 +1423,18 @@
     }
     if (!detail.sections.length) body.append(note("info", "", "This label has no readable sections. Open the official label instead."));
     find.addEventListener("input", debounce(() => applyFind(body, find.value, count), 160));
-    fill(panel, head,
+    fill(panel, data.supplement && data.supplement.fdaNote ? note("info", "", data.supplement.fdaNote) : null, head,
       state.med.labels.length > 1 ? el("p", { class: "small-print" }, "Not your box? ",
         button({ class: "link-btn", onClick: () => { state.pickerOpen = true; selectTab("overview"); renderLabelArea(); } }, "Choose another label")) : null,
       el("div", { class: "find-row" }, find, count),
+      el("div", { id: "labelArabic" }, arabicBar("label")),
       body,
       el("p", { class: "source-note" }, icon("info"), el("span", { text: detail.disclaimer })));
   }
 
   function readingTime(section) {
     const words = section.paragraphs.join(" ").split(/\s+/).length;
-    return words < 120 ? "short" : `${Math.max(1, Math.round(words / 200))} min read`;
+    return words < 120 ? t("short read") : tf("{1} min read", Math.max(1, Math.round(words / 200)));
   }
 
   function sectionBox(section) {
@@ -1274,24 +1443,348 @@
     details.append(
       el("summary", {}, section.key === "boxed_warning" ? icon("alert") : null, el("span", { text: section.title }),
         el("span", { class: "sec-count", text: readingTime(section) })),
-      paragraphs(section.paragraphs, ""));
+      el("div", { class: "sec-ar" }, sectionArabic(section)),
+      paragraphs(section.paragraphs, "", "", section.ids));
+    if (ARABIC) {
+      details.addEventListener("toggle", () => {
+        if (details.open && state.settings.translateAuto && arabic.status && !translateBlock() && !arabic.busy
+          && untranslated(section.ids).length) translateSection(section);
+      });
+    }
     return details;
   }
 
   // Paragraphs, with lines that start with "• " shown as a list.
-  function paragraphs(lines, term, className) {
+  // They are the label's own words: in Arabic they stay in English, left to right, until the AI helper has put them
+  // into Arabic (`ids`: the number of each line). A fixed line of the app's own, like "Not listed on this label.",
+  // is said in Arabic.
+  const ENGLISH = ARABIC ? { translate: "no", lang: "en", dir: "ltr" } : {};
+  function paragraphs(lines, term, className, ids) {
     const body = el("div", { class: className || "sec-body" });
-    let list = null;
-    for (const line of lines) {
+    let list = null, listArabic = false;
+    lines.forEach((line, index) => {
+      const arabicLine = arabicOf(ids && ids[index]);
+      const props = arabicLine ? AR_TEXT : ENGLISH;
+      const shown = arabicLine || line;
       if (line.startsWith("• ")) {
-        if (!list) { list = el("ul"); body.append(list); }
-        list.append(el("li", {}, marked(line.slice(2), term)));
+        if (!list || listArabic !== !!arabicLine) { list = el("ul", props); listArabic = !!arabicLine; body.append(list); }
+        list.append(el("li", props, marked(shown.startsWith("• ") ? shown.slice(2) : shown, term)));
       } else {
         list = null;
-        body.append(el("p", {}, marked(line, term)));
+        body.append(!arabicLine && ARABIC && I18N.has(line) ? el("p", { text: line }) : el("p", props, marked(shown, term)));
       }
-    }
+    });
     return body;
+  }
+
+  // ---------- the label's own words in Arabic (version 6.4) ----------
+  // In Arabic, the US label's text can be put into Arabic by the AI helper on the Mac (translation.py). The engine
+  // numbers each label text it shows (card.ids, section.ids, quote.id) and the screens ask for the Arabic of those
+  // numbers: they never send text. The Arabic is a machine translation, a DRAFT that no pharmacist has checked; the
+  // English, the official text, is one tap away ("Show the English"). Arabic made once is kept on the Mac.
+  const AR_TEXT = { translate: "no", lang: "ar", dir: "rtl" };
+  const MAX_IDS = 400;                                    // texts in one request (translation.MAX_IDS)
+  const arabic = {
+    texts: {},            // number -> Arabic
+    english: false,       // "Show the English": the label's own words as written
+    status: null,         // the AI helper (/api/ai/status)
+    statusAsk: null,
+    busy: "",             // being translated now: "overview", "label" or a section's key
+    progress: null,       // the whole label: { done, total }
+    stop: false,
+    error: "",            // the last problem, and where it happened
+    errorWhere: "",
+    autoFor: "",          // the label whose Overview was translated automatically
+    on: "",               // when this label's newest Arabic was made, like "2026-12-15"
+  };
+  try { arabic.english = localStorage.getItem("tabella-label-english") === "1"; } catch (error) { /* private browsing */ }
+
+  function arabicOf(id) { return ARABIC && !arabic.english && id ? arabic.texts[id] || "" : ""; }
+  function keepArabic(found) { if (found && typeof found === "object") Object.assign(arabic.texts, found); }
+  function untranslated(ids) { return (ids || []).filter((id) => id && !arabic.texts[id]); }
+  function overviewIds(detail) {
+    return [].concat(...(detail.quick || []).map((card) => card.ids || []),
+      ((detail.when || {}).quotes || []).map((quote) => quote.id).filter(Boolean));
+  }
+  function labelIds(detail) { return [].concat(...(detail.sections || []).map((section) => section.ids || [])); }
+
+  // What translating would cost (the engine's guess, made when the label was loaded).
+  function aboutCost(dollars) {
+    if (!dollars) return "";
+    return dollars < 0.01 ? t("less than US$0.01") : tf("about {1}", `US$${dollars.toFixed(2)}`);
+  }
+  function sectionCost(section) {
+    const costs = (state.label && state.label.translate) || {};
+    return untranslated(section.ids).length ? (costs.sections || {})[section.key] || 0 : 0;
+  }
+  function overviewCost(detail) {
+    return untranslated(overviewIds(detail)).length ? (detail.translate || {}).overview || 0 : 0;
+  }
+  function wholeCost(detail) {
+    return (detail.sections || []).reduce((sum, section) => sum + sectionCost(section), 0) + overviewCost(detail);
+  }
+
+  // Can the AI helper translate now? Empty if it can, otherwise why not.
+  function translateBlock() {
+    const status = arabic.status;
+    if (!status) return "";
+    if (status.web) return STORE ? "store" : "web";
+    if (!status.installed) return "install";
+    const access = status.access || {};
+    if (!access.consent) return "consent";
+    if (!access.allowed) return "pharmacist";
+    const left = access.spending && access.spending.left;
+    return typeof left === "number" && left <= 0 ? "limit" : "";
+  }
+  const BLOCKED = {
+    store: "These lines are in English: their Arabic is not in this version of Tabella yet.",
+    web: "Putting them into Arabic needs the Mac app: an AI key must never sit on a public website. Arabic made on the Mac comes here with Privacy → Open a copy.",
+    install: "To put them into Arabic, set up the AI helper on your Mac first: the Ask screen shows how.",
+    consent: "To put them into Arabic, turn on the AI helper first: the Ask screen shows what is sent to Claude.",
+    pharmacist: "Only a pharmacist can use the AI helper on this Mac. Unlock pharmacist mode to translate.",
+    limit: "This month's AI limit is used up. A pharmacist can raise it under AI settings on the Ask screen.",
+  };
+
+  async function aiStatus(fresh) {
+    if (fresh) arabic.status = null;
+    if (arabic.status) return arabic.status;
+    if (!arabic.statusAsk) {
+      arabic.statusAsk = api.get("/api/ai/status")
+        .then((status) => { arabic.status = status; return status; }, () => null)
+        .finally(() => { arabic.statusAsk = null; });
+    }
+    return arabic.statusAsk;
+  }
+
+  // Ask the engine for the Arabic of these texts. `again` shows the texts to the engine once more, if it was
+  // restarted since they were shown. Returns { ok, error, held }: `held` counts the texts that stayed in English
+  // because Claude's Arabic did not keep every number of the label (each is tried twice before that).
+  async function requestArabic(ids, again) {
+    let todo = untranslated(ids), retried = false, made = "";
+    const held = new Set();
+    while (todo.length) {
+      let result;
+      try {
+        result = await api.post("/api/translate", { ids: todo.slice(0, MAX_IDS) });
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+      keepArabic(result.arabic);
+      if (result.parts && result.on) {
+        made = result.on;
+        if (result.on > arabic.on) arabic.on = result.on;
+      }
+      (result.held || []).forEach((id) => held.add(id));
+      if (result.spending && arabic.status && arabic.status.access) arabic.status.access.spending = result.spending;
+      if (result.error) return { ok: false, error: t(result.error) };
+      const unknown = result.unknown || [];
+      if (unknown.length) {
+        if (retried || !again) return { ok: false, error: t("Open this page again, then try again.") };
+        retried = true;
+        await again();
+      }
+      const before = todo.length;
+      todo = untranslated(todo);
+      if (todo.length >= before && !unknown.length) break;      // nothing more came back: don't ask forever
+    }
+    return { ok: true, held: untranslated([...held]).length, on: made };
+  }
+
+  // Said when some texts stayed in English (their numbers did not match), and under every Arabic label text.
+  function heldText(count) {
+    return tf("{1} stayed in English: the Arabic did not keep every number of the label exactly. Try again, or read them in English.",
+      plural(count, "label text"));
+  }
+  function draftText(on) {
+    return on ? tf("Machine translation by Claude (AI) on {1}: a draft that no pharmacist has checked. Every number is checked against the English, and the English is the official text.", niceDate(on))
+      : t("Machine translation by Claude (AI): a draft that no pharmacist has checked. Every number is checked against the English, and the English is the official text.");
+  }
+
+  function againLabel(setId) {
+    return () => api.get("/api/label", { id: setId, lang: "ar" }).catch(() => null);
+  }
+
+  async function translateOverview() {
+    const detail = state.label;
+    if (!detail || arabic.busy) return;
+    arabic.busy = "overview";
+    arabic.error = "";
+    refreshArabic();
+    const result = await requestArabic(overviewIds(detail), againLabel(state.labelId));
+    arabic.busy = "";
+    if (state.label === detail && (!result.ok || result.held)) {
+      Object.assign(arabic, { error: result.ok ? heldText(result.held) : result.error, errorWhere: "overview" });
+    }
+    refreshArabic();
+  }
+
+  async function translateSection(section) {
+    const detail = state.label;
+    if (!detail || arabic.busy) return;
+    arabic.busy = section.key;
+    arabic.error = "";
+    refreshLabelPanel();
+    const result = await requestArabic(section.ids, againLabel(state.labelId));
+    arabic.busy = "";
+    if (state.label === detail && (!result.ok || result.held)) {
+      Object.assign(arabic, { error: result.ok ? heldText(result.held) : result.error, errorWhere: section.key });
+    }
+    refreshArabic();
+  }
+
+  // The whole label, one section at a time (so it can be stopped), then the Overview.
+  async function translateWholeLabel() {
+    const detail = state.label;
+    if (!detail || arabic.busy) return;
+    const again = againLabel(state.labelId);
+    const sections = detail.sections.filter((section) => untranslated(section.ids).length);
+    Object.assign(arabic, { busy: "label", error: "", stop: false, progress: { done: 0, total: sections.length } });
+    refreshLabelPanel();
+    let result = { ok: true }, held = 0;
+    for (const section of sections) {
+      if (arabic.stop || state.label !== detail) break;
+      result = await requestArabic(section.ids, again);
+      if (!result.ok) break;
+      held += result.held;
+      arabic.progress.done += 1;
+      refreshLabelPanel();
+    }
+    if (result.ok && !arabic.stop && state.label === detail) {
+      result = await requestArabic(overviewIds(detail), again);
+      if (result.ok) held += result.held;
+    }
+    Object.assign(arabic, { busy: "", progress: null, stop: false });
+    if (state.label === detail && (!result.ok || held)) {
+      Object.assign(arabic, { error: result.ok ? heldText(held) : result.error, errorWhere: "label" });
+    }
+    refreshArabic();
+  }
+
+  function toggleEnglish() {
+    arabic.english = !arabic.english;
+    try { localStorage.setItem("tabella-label-english", arabic.english ? "1" : "0"); } catch (error) { /* private browsing */ }
+    refreshArabic();
+    if (state.parts.family && state.parts.family.refreshArabic) state.parts.family.refreshArabic();
+  }
+  function englishButton() {
+    return button({ class: "btn small ghost", "aria-pressed": String(arabic.english), onClick: toggleEnglish },
+      icon("globe"), arabic.english ? "Show the Arabic" : "Show the English");
+  }
+
+  function autoBox() {
+    const box = el("input", { type: "checkbox" });
+    box.checked = !!state.settings.translateAuto;
+    box.addEventListener("change", async () => {
+      const on = box.checked;
+      if (await saveSetting({ translateAuto: on }) && on && state.label) translateOverview();
+      else refreshArabic();
+    });
+    return el("label", { class: "check-line ar-auto" }, box, el("span", { text: "Translate labels automatically" }));
+  }
+
+  // The line above the label's own words: what translating costs, or why it can't be done now, and the switch
+  // between the Arabic and the English.
+  function arabicBar(scope) {
+    const detail = state.label;
+    if (!ARABIC || !detail) return null;
+    const ids = scope === "overview" ? overviewIds(detail) : labelIds(detail).concat(overviewIds(detail));
+    if (!ids.length) return null;
+    const left = untranslated(ids);
+    const toggle = left.length < ids.length ? englishButton() : null;
+    const draft = draftText(left.length < ids.length ? arabic.on : "");
+    const tell = left.length < ids.length ? reportButton({ kind: "arabic", ref: state.labelId || "",
+      title: `${(detail.summary || {}).brand || "US"} label: ${scope === "overview" ? "Overview" : "Full label"}` }, "Report a problem with the Arabic") : null;
+    if (!left.length) {
+      return el("div", { class: "ar-bar" }, icon("info"),
+        el("div", { class: "ar-bar-text" }, el("p", { class: "small-print", text: draft }), tell), toggle);
+    }
+    const lines = [], actions = [];
+    const block = translateBlock();
+    if (arabic.busy === scope) {
+      lines.push(loading(scope === "label" && arabic.progress && arabic.progress.total
+        ? tf("Translating section {1} of {2} ...", Math.min(arabic.progress.done + 1, arabic.progress.total), arabic.progress.total)
+        : t("Translating into Arabic ...")));
+      if (scope === "label") {
+        actions.push(button({ class: "btn small", disabled: arabic.stop, onClick: () => { arabic.stop = true; refreshLabelPanel(); } },
+          icon("pause"), arabic.stop ? "Stopping after this section ..." : "Stop"));
+      }
+    } else if (block) {
+      lines.push(BLOCKED[block]);
+      if (block === "install" || block === "consent" || block === "limit") actions.push(el("a", { class: "btn small", href: "#/ask" }, icon("chat"), "Open Ask"));
+      if (block === "pharmacist") {
+        actions.push(button({ class: "btn small", onClick: async () => {
+          if (hooks.unlock && await hooks.unlock("unlock", "")) { await aiStatus(true); refreshArabic(); }
+        } }, icon("unlock"), "Unlock pharmacist mode"));
+      }
+    } else {
+      const cost = aboutCost(scope === "overview" ? overviewCost(detail) : wholeCost(detail));
+      lines.push(scope === "overview" ? "Claude, the AI helper, can put them into Arabic. Each text is translated once, then kept on your Mac."
+        : "Claude, the AI helper, can put the whole label into Arabic, one section at a time. Each text is translated once, then kept on your Mac.");
+      actions.push(button({ class: "btn small primary", disabled: !!arabic.busy,
+        onClick: scope === "overview" ? translateOverview : translateWholeLabel }, icon("chat"),
+        scope === "overview" ? (cost ? tf("Translate into Arabic ({1})", cost) : t("Translate into Arabic"))
+          : (cost ? tf("Translate the whole label ({1})", cost) : t("Translate the whole label"))));
+    }
+    if (arabic.error && arabic.errorWhere === scope && arabic.busy !== scope) {
+      lines.push(el("p", { class: "ar-error", role: "alert", text: arabic.error }));
+    }
+    lines.push(el("p", { class: "small-print", text: draft }));
+    if (tell) lines.push(tell);
+    if (toggle) actions.push(toggle);
+    if (!block && arabic.busy !== scope) actions.push(autoBox());
+    return note("info", "The label's own words are in English", lines, actions);
+  }
+
+  // Inside a section of the Full label: translate just this section.
+  function sectionArabic(section) {
+    if (!ARABIC || !untranslated(section.ids).length) return null;
+    if (arabic.busy === section.key) return loading("Translating this section ...");
+    const parts = [];
+    if (arabic.error && arabic.errorWhere === section.key) parts.push(el("p", { class: "ar-error", role: "alert", text: arabic.error }));
+    if (!translateBlock()) {
+      const cost = aboutCost(sectionCost(section));
+      parts.push(button({ class: "btn small", disabled: !!arabic.busy, onClick: () => translateSection(section) }, icon("chat"),
+        cost ? tf("Translate this section ({1})", cost) : t("Translate this section")));
+    }
+    return parts;
+  }
+
+  // After a translation (or "Show the English"): draw the label's words again, keeping what was open.
+  function refreshArabic() {
+    if (!ARABIC) return;
+    const words = $("#labelArea details.when-words");
+    const open = !!(words && words.open);
+    renderLabelArea();
+    const again = open && $("#labelArea details.when-words");
+    if (again) again.open = true;
+    refreshLabelPanel();
+  }
+  function refreshLabelPanel() {
+    const panel = $("#panel-label");
+    const bar = panel && $("#labelArabic", panel);
+    if (!bar || !state.label) return;
+    fill(bar, arabicBar("label"));
+    const input = $(".find-row input", panel);
+    const term = input && input.value.trim().length >= 2 ? input.value.trim() : "";
+    $$("details.sec", panel).forEach((details) => {
+      const section = state.label.sections.find((item) => item.key === details.dataset.key);
+      if (!section) return;
+      details.replaceChild(paragraphs(section.paragraphs, term, "", section.ids), details.querySelector(".sec-body"));
+      fill(details.querySelector(".sec-ar"), sectionArabic(section));
+    });
+  }
+
+  // When a label opens in Arabic: is the AI helper ready? Then, if chosen, its Overview is translated at once.
+  async function prepareArabic(detail) {
+    if (!ARABIC || !detail || !untranslated(overviewIds(detail).concat(labelIds(detail))).length) return;
+    await aiStatus(true);
+    if (state.label !== detail) return;
+    refreshArabic();
+    if (state.settings.translateAuto && !translateBlock() && arabic.autoFor !== state.labelId
+      && untranslated(overviewIds(detail)).length) {
+      arabic.autoFor = state.labelId;
+      translateOverview();
+    }
   }
 
   function marked(text, term) {
@@ -1300,7 +1793,7 @@
     let from = 0, at;
     while ((at = lower.indexOf(needle, from)) !== -1) {
       if (at > from) parts.push(text.slice(from, at));
-      parts.push(el("mark", { text: text.slice(at, at + needle.length) }));
+      parts.push(el("mark", { translate: "no", text: text.slice(at, at + needle.length) }));
       from = at + needle.length;
     }
     if (from < text.length) parts.push(text.slice(from));
@@ -1313,16 +1806,17 @@
     let found = 0;
     $$("details.sec", body).forEach((details) => {
       const section = state.label.sections.find((item) => item.key === details.dataset.key);
-      const hits = term ? section.paragraphs.reduce((sum, line) => sum + line.toLowerCase().split(needle).length - 1, 0) : 0;
-      const match = !term || hits > 0 || section.title.toLowerCase().includes(needle);
+      const shown = section.paragraphs.map((line, index) => arabicOf((section.ids || [])[index]) || line);
+      const hits = term ? shown.reduce((sum, line) => sum + line.toLowerCase().split(needle).length - 1, 0) : 0;
+      const match = !term || hits > 0 || section.title.toLowerCase().includes(needle) || t(section.title).includes(term);
       details.hidden = !match;
-      details.replaceChild(paragraphs(section.paragraphs, term), details.querySelector(".sec-body"));
-      details.querySelector(".sec-count").textContent = term && hits ? `found ${hits}×` : readingTime(section);
+      details.replaceChild(paragraphs(section.paragraphs, term, "", section.ids), details.querySelector(".sec-body"));
+      details.querySelector(".sec-count").textContent = term && hits ? tf("found {1}×", hits) : t(readingTime(section));
       if (term) { details.open = match; if (match) found += 1; }
       else details.open = section.key === "boxed_warning";
     });
     $$(".label-group", body).forEach((group) => { group.hidden = !$$("details.sec", group).some((d) => !d.hidden); });
-    countNode.textContent = term ? (found ? `Found in ${plural(found, "section")}` : "Not found in this label") : "";
+    countNode.textContent = term ? (found ? t(`Found in ${plural(found, "section")}`) : t("Not found in this label")) : "";
   }
 
   // ---------- the step-by-step player ----------
@@ -1369,8 +1863,9 @@
       this.root = el("div", { class: "player", tabindex: "0", "aria-label": "Step-by-step player. Left and right arrow keys: previous and next step. Space bar: play or pause." },
         this.main, this.side);
       this.root.addEventListener("keydown", (event) => {
-        if (event.key === "ArrowRight") { event.preventDefault(); this.go(this.index + 1); }
-        else if (event.key === "ArrowLeft") { event.preventDefault(); this.go(this.index - 1); }
+        const ahead = ARABIC ? "ArrowLeft" : "ArrowRight", back = ARABIC ? "ArrowRight" : "ArrowLeft";   // Arabic reads right to left
+        if (event.key === ahead) { event.preventDefault(); this.go(this.index + 1); }
+        else if (event.key === back) { event.preventDefault(); this.go(this.index - 1); }
         else if (event.key === " " && event.target === this.root) { event.preventDefault(); this.toggle(); }
       });
       this.updateToggles();
@@ -1395,9 +1890,9 @@
       const look = this.guide.look || {};
       this.countFrom = step.scene === "press" ? Number(look.press || 10) : step.scene === "hold" ? Number(look.hold || 10) : 0;
       this.updatePhase();
-      this.stepNo.textContent = `Step ${this.index + 1} of ${this.steps.length}`;
-      this.stepText.textContent = step.text;
-      this.stage.setAttribute("aria-label", `Drawing: ${step.text}`);
+      this.stepNo.textContent = tf("Step {1} of {2}", this.index + 1, this.steps.length);
+      this.stepText.textContent = t(step.text);
+      this.stage.setAttribute("aria-label", tf("Drawing: {1}", step.text));
       $$("button", this.list).forEach((item, i) => {
         if (i === this.index) item.setAttribute("aria-current", "step");
         else item.removeAttribute("aria-current");
@@ -1522,9 +2017,9 @@
       try {
         const synth = window.speechSynthesis;
         synth.cancel();
-        const text = `Step ${this.index + 1}. ${this.steps[this.index].text}`;
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = "en-US";
+        const text = tf("Step {1}. {2}", this.index + 1, this.steps[this.index].text);
+        const utterance = new SpeechSynthesisUtterance(text.replace(/[\u2066-\u2069]/g, ""));
+        utterance.lang = ARABIC ? "ar-SA" : "en-US";              // an Arabic voice for Arabic
         utterance.rate = 0.95;
         const stop = () => { if (this.utterance === utterance) this.speaking = false; };
         utterance.onend = stop;
@@ -1540,8 +2035,8 @@
 
     updatePlayButton() {
       this.playBtn.replaceChildren(icon(this.playing ? "pause" : this.finished ? "replay" : "play"),
-        this.playing ? "Pause" : this.finished ? "Again" : "Play");
-      this.playBtn.setAttribute("aria-label", this.playing ? "Pause the steps" : "Play the steps");
+        t(this.playing ? "Pause" : this.finished ? "Again" : "Play"));
+      this.playBtn.setAttribute("aria-label", t(this.playing ? "Pause the steps" : "Play the steps"));
     }
 
     updateToggles() {
@@ -1599,7 +2094,7 @@
   // The video's picture with a play button (nothing plays until you click it).
   function showPoster(area, video, onPlay) {
     area.current = video;
-    area.frame.replaceChildren(button({ class: "frame-poster", "aria-label": `Play: ${video.title}`, onClick: onPlay || (() => playVideo(area, video)) },
+    area.frame.replaceChildren(button({ class: "frame-poster", "aria-label": tf("Play: {1}", video.title), translate: "no", onClick: onPlay || (() => playVideo(area, video)) },
       thumbnail(video.thumbnail),
       el("span", { class: "play-circle" }, icon("play"))));
     renderMeta(area, video);
@@ -1608,10 +2103,17 @@
 
   function playVideo(area, video) {
     if (!area || !video || !VIDEO_ID.test(video.id)) return;
+    if (STORE) {                         // YouTube's player needs a web address: the app opens YouTube instead
+      openOutside(`https://www.youtube.com/watch?v=${video.id}`);
+      area.current = video;
+      renderMeta(area, video);
+      markCurrent(area);
+      return;
+    }
     area.current = video;
     const src = `https://www.youtube-nocookie.com/embed/${video.id}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
     area.frame.replaceChildren(el("iframe", {
-      src, title: video.title || "How-to video", allowfullscreen: true,
+      src, title: video.title || t("How-to video"), allowfullscreen: true,
       allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
       referrerpolicy: "strict-origin-when-cross-origin",
     }));
@@ -1653,9 +2155,9 @@
 
   function renderMeta(area, video) {
     const data = state.med;
-    const who = [el("span", { text: video.channel }), videoBadges(video, true)];
+    const who = [el("span", { translate: "no", dir: "auto", text: video.channel }), videoBadges(video, true)];
     if (!video.kind && video.trusted) who.push(el("span", { class: "badge", text: "Health organisation?" }));
-    const facts = [video.views ? `${shortCount(video.views)} views` : "", video.length || ""].filter(Boolean).join(" · ");
+    const facts = [video.views ? tf("{1} views", shortCount(video.views)) : "", video.length || ""].filter(Boolean).join(" · ");
     const actions = [];
     if (area.forMedicine && data) {
       actions.push(data.video && data.video.id === video.id
@@ -1665,7 +2167,7 @@
     actions.push(button({ class: "btn small", onClick: () => openOutside(`https://www.youtube.com/watch?v=${video.id}`) }, icon("external"), "Open on YouTube"));
     fill(area.meta,
       el("div", { class: "vm-text" },
-        el("span", { class: "vm-title", text: video.title }),
+        el("span", { class: "vm-title", translate: "no", dir: "auto", text: video.title }),
         el("span", { class: "vm-channel" }, who),
         facts ? el("span", { class: "vm-facts", text: facts }) : null),
       el("div", { class: "vm-actions" }, actions));
@@ -1677,8 +2179,8 @@
         el("span", { class: "play-mini" }, icon("play")),
         video.length ? el("span", { class: "vc-length", text: video.length }) : null),
       el("span", { class: "vc-body" },
-        el("span", { class: "vc-title", text: video.title }),
-        el("span", { class: "vc-channel", text: video.channel }),
+        el("span", { class: "vc-title", translate: "no", dir: "auto", text: video.title }),
+        el("span", { class: "vc-channel", translate: "no", dir: "auto", text: video.channel }),
         video.views ? el("span", { class: "vc-facts", text: `${shortCount(video.views)} views` }) : null,
         el("span", { class: "vc-badges" }, videoBadges(video, false))));
   }
@@ -1704,7 +2206,7 @@
     if (!data || data.failed) return [];
     const labels = data.labels || [];
     const label = labels.find((item) => item.setId === state.labelId) || labels[0];
-    const keys = [].concat(data.techniques || [], (label && label.techniques) || []);
+    const keys = [].concat(data.techniques || [], (!data.supplement && label && label.techniques) || []);
     return Array.from(new Set(keys)).filter((key) => state.techniqueIndex[key]).slice(0, 4);
   }
 
@@ -1747,10 +2249,12 @@
     if (!box || !state.medArea) return;
     const videos = state.videos;
     if (!medTechniqueKeys().length) {
+      const supplement = state.med && state.med.supplement;
       fill(box, el("div", { class: "card lib-pointer" },
         el("div", { class: "lp-text" },
-          el("h3", { text: "No how-to video for this medicine" }),
-          el("p", { text: "The Overview tab says how to use it, from its label. The video library has videos for pens, injections, inhalers, drops, patches, and vaginal and rectal medicines." })),
+          el("h3", { text: supplement ? "No how-to video for this supplement" : "No how-to video for this medicine" }),
+          el("p", { text: (supplement ? "The Overview tab says how to take it. " : "The Overview tab says how to use it, from its label. ") +
+            "The video library has videos for pens, injections, inhalers, drops, patches, and vaginal and rectal medicines." })),
         el("a", { class: "btn", href: "#/videos" }, icon("video"), "All how-to videos")));
       return;
     }
@@ -1809,8 +2313,8 @@
       thumbnail(record.thumbnail),
       el("div", { class: "vm-text" },
         el("span", { class: "badge ok", style: "width:fit-content" }, icon("bookmark"), `Your saved video for ${state.med.name}`),
-        el("span", { class: "vm-title", text: record.title }),
-        el("span", { class: "small-print", text: `${record.channel}${when ? ` · saved ${when}` : ""}` }),
+        el("span", { class: "vm-title", translate: "no", dir: "auto", text: record.title }),
+        el("span", { class: "small-print", translate: "no", text: `${record.channel}${when ? tf(" · saved {1}", when) : ""}` }),
         el("div", { class: "vm-actions" },
           button({ class: "btn small primary", onClick: playSaved }, icon("play"), "Play"),
           button({ class: "btn small danger", onClick: removeVideo }, icon("trash"), "Remove")))));
@@ -1820,6 +2324,7 @@
     const data = state.med, area = state.medArea;
     if (!data || !data.video || !area) return;
     const video = recordToVideo(data.video);
+    if (STORE) { playVideo(area, video); return; }       // opened right away (YouTube says if it's gone)
     area.frame.replaceChildren(el("div", { class: "frame-empty" }, el("span", { class: "spinner" }), el("p", { text: "Checking that the video still plays ..." })));
     try {
       const result = await api.post("/api/videos/recheck", { key: data.key });
@@ -1851,7 +2356,7 @@
 
   async function removeVideo() {
     const data = state.med, area = state.medArea;
-    if (!data || !window.confirm(`Remove your saved video for ${data.name}?`)) return;
+    if (!data || !window.confirm(tf("Remove your saved video for {1}?", data.name))) return;
     try {
       await api.post("/api/videos/remove", { key: data.key });
       if (state.med !== data) return;
@@ -1893,10 +2398,10 @@
           thumbnail(video.thumbnail),
           el("div", { class: "vm-text" },
             el("span", { class: "badge ok", style: "width:fit-content" }, icon("check"), "This video can play here"),
-            el("span", { class: "vm-title", text: video.title }),
-            el("span", { class: "small-print", text: `Uploaded by ${video.channel}` }),
+            el("span", { class: "vm-title", translate: "no", dir: "auto", text: video.title }),
+            el("span", { class: "small-print", translate: "no", text: tf("Uploaded by {1}", video.channel) }),
             el("div", { class: "vm-actions" },
-              button({ class: "btn small", onClick: () => playVideo(state.medArea, video) }, icon("play"), "Play here"),
+              button({ class: "btn small", onClick: () => playVideo(state.medArea, video) }, icon("play"), STORE ? "Play on YouTube" : "Play here"),
               button({ class: "btn small primary", onClick: () => saveVideo(video) }, icon("bookmark"), `Save for ${data.name}`)))));
       } catch (error) {
         result.replaceChildren(note("danger", "", error.message));
@@ -1948,9 +2453,9 @@
   }
 
   function setLibraryHead(title, sub, back, current) {
-    document.title = `${title} · Medicine Guide`;
-    $("#libTitle").textContent = title;
-    $("#libSub").textContent = sub;
+    document.title = `${t(title)} · Tabella`;
+    $("#libTitle").textContent = t(title);
+    $("#libSub").textContent = t(sub);
     const backLink = $("#libBack");
     backLink.setAttribute("href", back.href);
     fill(backLink, icon("arrow-left"), back.text);
@@ -2027,15 +2532,15 @@
   function libraryNote() {
     const day = niceDate(state.start && state.start.checkedOn);
     return el("p", { class: "source-note" }, icon("info"),
-      el("span", { text: `${VIDEO_NOTE}${day ? ` View counts are YouTube's, on ${day}.` : ""}` }));
+      el("span", { text: t(VIDEO_NOTE) + (day ? " " + tf("View counts are YouTube's, on {1}.", day) : "") }));
   }
 
-  // "2026-12-06" -> "6 December 2026"
+  // "2026-12-06" -> "6 December 2026" (in Arabic: "6 ديسمبر 2026")
   function niceDate(text) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
     if (!match) return text || "";
-    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-      "November", "December"];
+    const months = I18N.months || ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+      "October", "November", "December"];
     return `${Number(match[3])} ${months[Number(match[2]) - 1]} ${match[1]}`;
   }
 
@@ -2043,7 +2548,7 @@
 
   function setupQuit() {
     $("#quitButton").addEventListener("click", async () => {
-      if (!window.confirm("Close Medicine Guide?")) return;
+      if (!window.confirm(t("Close Tabella?"))) return;
       stopActivity();
       try { await api.post("/api/quit"); } catch (error) { /* it is closing anyway */ }
       $(".search").hidden = true;
@@ -2084,9 +2589,15 @@
 
   async function init() {
     const kit = { $, $$, el, button, fill, icon, note, errorNote, loading, skeleton, toast, api, plural, titleCase, debounce,
-      niceDate, showView, go, reviewBadge, openOutside, state, TOKEN, REMOTE, TOUCH, WEB, photoUrl, saveFile, openCalendarFile, decode,
+      t, tf, I18N, ARABIC, bidi: I18N.bidi,
+      niceDate, showView, go, reviewBadge, openOutside, state, TOKEN, REMOTE, TOUCH, WEB, STORE, NATIVE, photoUrl, saveFile, openCalendarFile, decode,
       saveSetting, refreshWhatsIn, refreshSaudi, otherName, addToMine, openMedicine, niceName,
-      hooks, report, reportButton, applySettings };
+      hooks, report, reportButton, applySettings,
+      arabicLabel: { text: arabicOf, keep: keepArabic, missing: untranslated, request: requestArabic, status: aiStatus,
+        block: translateBlock, blocked: BLOCKED, cost: aboutCost, englishButton, AR: AR_TEXT,
+        english: () => arabic.english, draft: draftText, heldText } };
+    I18N.translateDom(document.body);            // the words written in index.html, in Arabic if chosen
+    I18N.ready();
     for (const [name, make] of Object.entries(window.MedGuideParts || {})) {
       try {
         state.parts[name] = make(kit);
@@ -2095,6 +2606,7 @@
       }
     }
     fillIcons(document);
+    setupLanguage();
     setupHome();
     setupSearch();
     setupTabs();
@@ -2109,29 +2621,37 @@
       return;
     }
     applySettings(state.start.settings);
+    if (STORE) document.documentElement.toggleAttribute("data-no-reports", !storeReports());
     state.pharmacist = state.start.pharmacist || null;
     if (state.parts.safety) state.parts.safety.updatePill();
     $("#quitButton").hidden = state.start.mode !== "browser";
-    if (REMOTE) $("#filesTitle").textContent = "Your files (on your Mac)";
+    if (REMOTE) $("#filesTitle").textContent = t("Your files (on your Mac)");
     if (WEB) {
-      $("#filesTitle").textContent = "Your files (on this phone)";
-      $("#dataFolder").closest("p").textContent = "Your family's medicines, photos and ticks, saved videos, recent searches and " +
-        "settings are kept on this phone only, inside this app. Privacy → Save a copy makes a copy you can keep in Files.";
+      $("#filesTitle").textContent = t("Your files (on this phone)");
+      $("#dataFolder").closest("p").textContent = t(STORE
+        ? "Your family's medicines, photos and ticks, saved videos, recent searches and settings are kept on this phone " +
+          "only, inside this app, with a backup in the app's own files (the iPhone's backup includes it). Privacy → Save a " +
+          "copy makes a copy you can keep in Files."
+        : "Your family's medicines, photos and ticks, saved videos, recent searches and " +
+        "settings are kept on this phone only, inside this app. Privacy → Save a copy makes a copy you can keep in Files.");
       $("#mediaFolder").closest("p").hidden = true;
     } else {
       $("#dataFolder").textContent = state.start.folders.data;
       $("#mediaFolder").textContent = state.start.folders.media;
     }
-    $("#aboutText").textContent = `Medicine Guide ${state.start.version}. For learning only: it does not replace your doctor, ` +
+    $("#aboutText").textContent = STORE
+      ? tf("Tabella {1}. For learning only: it does not replace your doctor, your pharmacist or the leaflet in your box. " +
+        "Medicine labels and US strengths: US FDA (openFDA). Saudi products: SFDA Drugs List. Videos: YouTube.", state.start.version)
+      : t(`Tabella ${state.start.version} (the new name of Medicine Guide). For learning only: it does not replace your doctor, ` +
       "your pharmacist or the leaflet in your box. Medicine labels and US strengths: US FDA (openFDA). " +
-      "Saudi products: SFDA Drugs List. Videos: YouTube.";
+      "Saudi products: SFDA Drugs List. Videos: YouTube.");
     renderHome();
     await route();
     if (state.parts.learn) state.parts.learn.maybeTour();       // the tour, once, on the first start
   }
 
   window.addEventListener("error", (event) => {
-    if (event && event.message) toast(`Something went wrong on this screen: ${event.message}`, "bad");
+    if (event && event.message) toast(tf("Something went wrong on this screen: {1}", event.message), "bad");
   });
 
   init();

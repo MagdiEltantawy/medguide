@@ -1,7 +1,7 @@
-Medicine Guide, iPhone edition: parts made by others
-=====================================================
+Tabella, iPhone edition: parts made by others
+=============================================
 
-The iPhone edition runs Medicine Guide's own code with these free parts, unchanged. Each keeps its own
+The iPhone edition runs Tabella's own code with these free parts, unchanged. Each keeps its own
 license; the full texts are at the links (the Python wheels also carry their license files inside them).
 
 Pyodide 314.0.8 (Python 3.14 for web pages)            Mozilla Public License 2.0

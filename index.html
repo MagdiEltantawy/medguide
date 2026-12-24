@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-language="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,14 +11,16 @@
 <!-- On an iPhone: "Add to Home Screen" gives the app its own icon and a full screen. -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="MedGuide">
+<meta name="apple-mobile-web-app-title" content="Tabella">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151d23" media="(prefers-color-scheme: dark)">
-<title>Medicine Guide</title>
+<title>Tabella</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
+<script src="ar.js" defer></script>
 <script src="engine.js" defer></script>
 <script src="scenes.js" defer></script>
 <script src="family.js" defer></script>
@@ -26,13 +28,15 @@
 <script src="contents.js" defer></script>
 <script src="safety.js" defer></script>
 <script src="learn.js" defer></script>
+<script src="supplements.js" defer></script>
+<script src="share.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <div class="web-start" id="webStart" role="status" aria-live="polite">
   <div class="web-start-box">
     <img src="icon-192.png" alt="" width="88" height="88">
-    <p class="web-start-name">Medicine Guide</p>
+    <p class="web-start-name">Tabella</p>
     <p class="web-start-text" id="webStartText">Getting the app ready…</p>
     <span class="web-start-spinner" aria-hidden="true"></span>
   </div>
@@ -40,15 +44,15 @@
 <a class="skip-link" href="#main">Skip to content</a>
 
 <header class="topbar">
-  <a class="brand" href="#/" aria-label="Medicine Guide home">
+  <a class="brand" href="#/" aria-label="Tabella home">
     <img src="icon.svg" alt="" width="34" height="34">
-    <span class="brand-name">Medicine Guide</span>
+    <span class="brand-name">Tabella</span>
   </a>
   <form class="search" id="searchForm" role="search" autocomplete="off">
     <div class="combo">
       <span class="combo-icon" data-icon="search"></span>
       <input id="searchInput" type="text" dir="auto" spellcheck="false" autocapitalize="off"
-             placeholder="Type a medicine name, like Panadol"
+             placeholder="Type a medicine name, like paracetamol"
              aria-label="Medicine name" role="combobox" aria-expanded="false"
              aria-controls="suggestList" aria-autocomplete="list" maxlength="100">
       <button type="button" class="combo-clear" id="searchClear" aria-label="Clear" hidden><span data-icon="x"></span></button>
@@ -62,6 +66,8 @@
     <a class="btn ghost small top-link" data-nav="ask" href="#/ask" title="Ask"><span data-icon="chat"></span>Ask</a>
     <a class="btn ghost small top-link" id="libraryLink" data-nav="videos" href="#/videos" title="How-to videos"><span data-icon="video"></span>Videos</a>
     <button type="button" class="btn small pharm-pill" id="pharmacistPill" hidden><span data-icon="shield"></span><span class="pp-text">Pharmacist</span></button>
+    <button type="button" class="icon-btn lang-btn" id="languageButton" translate="no" lang="ar" title="العربية"
+            aria-label="العربية: اقرأ التطبيق بالعربية"><span class="lang-mark" aria-hidden="true">ع</span></button>
     <a class="icon-btn" data-nav="help" href="#/help" aria-label="Help and support" title="Help and support"><span data-icon="help"></span></a>
     <button type="button" class="icon-btn" id="settingsButton" aria-label="Settings" title="Settings"><span data-icon="sliders"></span></button>
     <button type="button" class="btn ghost small" id="quitButton" title="Close app" hidden><span data-icon="power"></span>Close app</button>
@@ -103,6 +109,27 @@
       <div class="chips" id="recentList"></div>
     </section>
 
+    <section class="block" id="popularBlock" hidden aria-labelledby="popularTitle">
+      <div class="block-head">
+        <div class="head-text">
+          <h2 id="popularTitle">Popular searches</h2>
+          <p class="block-note">Active ingredients people look up often. Each page lists all the strengths.</p>
+        </div>
+      </div>
+      <div class="chips" id="popularList"></div>
+    </section>
+
+    <section class="block" id="supplementsBlock" aria-labelledby="supplementsTitle">
+      <div class="block-head">
+        <div class="head-text">
+          <h2 id="supplementsTitle">Vitamins and supplements</h2>
+          <p class="block-note">What each one is for, how good the evidence is, how much to take, and the medicines it affects.</p>
+        </div>
+        <a class="btn small" href="#/supplements"><span data-icon="leaf"></span>All supplements</a>
+      </div>
+      <div class="chips" id="supplementChips"></div>
+    </section>
+
     <section class="block" aria-labelledby="libraryTitle">
       <div class="block-head">
         <div class="head-text">
@@ -129,6 +156,11 @@
         <li><span class="how-num">2</span><div><strong>Pick your label</strong><p>Choose the one that matches your box: maker, form and strength.</p></div></li>
         <li><span class="how-num">3</span><div><strong>Read, follow, watch</strong><p>Short summary first, then step-by-step pictures and videos.</p></div></li>
       </ol>
+    </section>
+
+    <section class="block friends-block" id="friendsBlock" hidden aria-labelledby="friendsTitle">
+      <div class="head-text" id="friendsText"></div>
+      <div class="form-actions" id="friendsActions"></div>
     </section>
 
     <p class="safety-note"><span data-icon="info"></span>For learning only. It does not replace your doctor, your pharmacist or the leaflet in your box. In an emergency, call your local emergency number. <a href="#/sources">Where the facts come from</a></p>
@@ -187,6 +219,19 @@
     <div class="view-main" id="sourcesMain"></div>
   </section>
 
+  <!-- Vitamins and supplements: every card, by section (supplements.js) -->
+  <section id="supplementsView" class="view" hidden aria-label="Vitamins and supplements">
+    <div class="view-main" id="supplementsMain"></div>
+  </section>
+
+  <!-- Share the app with friends; a friend's feedback (share.js) -->
+  <section id="shareView" class="view" hidden aria-label="Share Tabella">
+    <div class="view-main" id="shareMain"></div>
+  </section>
+  <section id="feedbackView" class="view" hidden aria-label="Send feedback">
+    <div class="view-main" id="feedbackMain"></div>
+  </section>
+
   <!-- Pharmacist review, problem reports, privacy, help (safety.js) -->
   <section id="reviewView" class="view" hidden aria-label="Pharmacist review">
     <div class="view-main" id="reviewMain"></div>
@@ -209,8 +254,8 @@
   <!-- Shown after "Close app" in the browser -->
   <section id="closedView" class="view closed" hidden>
     <img src="icon.svg" alt="" width="72" height="72">
-    <h1>Medicine Guide is closed.</h1>
-    <p>You can close this browser tab now. To open the app again, double-click "Medicine Guide" in its folder.</p>
+    <h1>Tabella is closed.</h1>
+    <p>You can close this browser tab now. To open the app again, double-click "Tabella" in its folder.</p>
   </section>
 </main>
 
@@ -222,6 +267,13 @@
       <button type="button" class="icon-btn" data-close aria-label="Close settings"><span data-icon="x"></span></button>
     </div>
     <div class="modal-body">
+      <fieldset class="setting">
+        <legend>Language</legend>
+        <div class="segmented" role="radiogroup" aria-label="Language" id="languageChoice" translate="no">
+          <button type="button" role="radio" data-value="en" lang="en" dir="ltr">English</button>
+          <button type="button" role="radio" data-value="ar" lang="ar" dir="rtl">العربية</button>
+        </div>
+      </fieldset>
       <fieldset class="setting">
         <legend>Look</legend>
         <div class="segmented" role="radiogroup" aria-label="Colours" id="themeChoice">
@@ -285,6 +337,6 @@
 </nav>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<noscript><p class="noscript">Medicine Guide needs JavaScript to show its screens.</p></noscript>
+<noscript><p class="noscript">Tabella needs JavaScript to show its screens.</p></noscript>
 </body>
 </html>

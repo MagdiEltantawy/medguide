@@ -1,8 +1,9 @@
-/* Medicine Guide: what is in a medicine, its brand names, details for professionals, and the Sources page
+/* Tabella: what is in a medicine, its brand names, details for professionals, and the Sources page
  * (version 5.3).
  *
  *   What's in it     each active ingredient with its amount ("Paracetamol 500 mg + Caffeine 65 mg") and a
  *                    picture of the form, from the Saudi (SFDA) list or the US product list (FDA NDC Directory)
+ *   All strengths    every strength of the active ingredient on the Saudi and US lists, by form
  *   Brand names      other Saudi brands with the same active ingredients
  *   Not found        what to do, and "Teach the app this name"
  *   #/sources        where the app's facts come from, with counts, and the names you taught it
@@ -16,7 +17,7 @@
   const parts = (window.MedGuideParts = window.MedGuideParts || {});
 
   parts.contents = function (kit) {
-    const { $, el, button, fill, icon, note, errorNote, loading, api, toast, openOutside, state } = kit;
+    const { $, el, button, fill, icon, note, errorNote, loading, api, toast, openOutside, state, t, tf, ARABIC } = kit;
 
     // The picture of each form (see FORMS in strengths.py), and the icon that draws it.
     const PICTURES = { tablet: "tablet", capsule: "pill", liquid: "bottle", inhaler: "inhaler", injection: "pen",
@@ -63,15 +64,25 @@
         const lead = contents.unitMissing ? (opts.waiting ? "Strength (getting the unit ...)" : "Strength (unit not listed)") : contents.lead;
         body.push(el("p", { class: "amount-lead", text: lead }),
           el("ul", { class: "dose-chips", "aria-label": contents.text || "Active ingredients" }, items.map((item) =>
-            el("li", { class: "dose-chip" },
+            el("li", { class: "dose-chip", dir: "auto" },
               el("span", { class: "dc-name", text: item.name }), " ",
-              el("strong", { class: "dc-amount", text: item.text }),
+              el("strong", { class: "dc-amount", dir: "ltr", text: item.text }),
               item.was ? el("span", { class: "dc-was pro-only", text: ` = ${item.was}` }) : null))));
         if (contents.five && contents.five.length) {
           body.push(el("p", { class: "amount-extra" }, icon("drop"), el("span", { text: `In each 5 mL spoon: ${joined(contents.five)}` })));
         }
         if (contents.whole && contents.whole.items.length) {
-          body.push(el("p", { class: "amount-extra" }, icon("pen"), el("span", { text: `${contents.whole.lead}: ${joined(contents.whole.items)}` })));
+          body.push(el("p", { class: "amount-extra" }, icon("pen"), el("span", { text: `${t(contents.whole.lead)}: ${joined(contents.whole.items)}` })));
+        }
+        if (contents.corrected) {        // SFDA's list has this strength wrong: the amounts above are the leaflet's
+          body.push(el("p", { class: "small-print amount-fixed" }, el("span", { text: "SFDA's list says:" }), " ",
+            el("bdi", { class: "amount-listed", dir: "ltr", translate: "no", text: contents.corrected }), " · ",
+            el("span", { text: "These are the amounts in the product's leaflet, checked by a pharmacist." })));
+        }
+        if (contents.fromName) {         // SFDA's unit is for 1 mL, the product's own name says how many mL it is
+          body.push(el("p", { class: "small-print amount-fixed" }, el("span", { text: "SFDA's list says:" }), " ",
+            el("bdi", { class: "amount-listed", dir: "ltr", translate: "no", text: contents.fromName }), " · ",
+            el("span", { text: "The product's own name gives these amounts for the volume above. Check it on the box." })));
         }
         if (opts.listed !== false) {
           body.push(el("p", { class: "pro-only small-print", text: `As listed: ${items.map((item) => item.substance).join(", ")} · ${contents.raw}` }));
@@ -162,7 +173,7 @@
             el("div", { class: "wi-text" },
               el("strong", { class: "wi-name", text: niceName(product.trade) }),
               amounts(full.contents, { picture: false, waiting: entry && entry.status === "loading", source: "SFDA" }),
-              el("p", { class: "wi-meta", text: [full.form, legalWords(full.legal), full.price ? `${full.price} SAR` : ""].filter(Boolean).join(" · ") }),
+              el("p", { class: "wi-meta", text: [kit.I18N.form(full.form), t(legalWords(full.legal)), full.price ? `${full.price} ${t("SAR")}` : ""].filter(Boolean).join(" · ") }),
               proSaudi(full))));
         });
         const others = (med.saudi.products.length - products.length);
@@ -174,7 +185,7 @@
         us.data.sets.slice(0, 4).forEach((set) => items.push(el("div", { class: "wi-item" },
           formPic(set.picture, true),
           el("div", { class: "wi-text" },
-            el("strong", { class: "wi-name", text: set.form ? titleWords(set.form) : label.brand }),
+            el("strong", { class: "wi-name", text: set.form ? kit.I18N.form(titleWords(set.form)) : label.brand }),
             amounts(set, { picture: false, source: "the FDA" }),
             el("p", { class: "pro-only small-print", text: set.ndc.length ? `NDC ${set.ndc.slice(0, 4).join(", ")}${set.ndc.length > 4 ? " ..." : ""}` : "" })))));
         if (us.data.sets.length > 4) items.push(el("p", { class: "small-print", text: `And ${us.data.sets.length - 4} more strengths on this label.` }));
@@ -196,6 +207,116 @@
         el("p", { class: "source", text: `${source} Check it against your box.` }));
     }
 
+    // ---------- All strengths: every concentration of the active ingredient, by form (allstrengths.py) ----------
+
+    const LISTS = {
+      saudi: { title: "In Saudi Arabia (SFDA)", icon: "shield", none: "No product on the Saudi list has exactly this." },
+      us: { title: "In the US (FDA)", icon: "globe", none: "No finished US medicine has exactly this." },
+    };
+
+    function strengthsCard(med) {
+      const of = med.strengthsOf || {};
+      if (!(of.names || []).length) return null;
+      const key = `${med.query}|${of.scientific || of.us}`;
+      if (!state.strengths || state.strengths.key !== key) {
+        state.strengths = { key, open: "", saudi: { loading: true }, us: { loading: true } };
+        askStrengths(med, state.strengths, "saudi");
+        askStrengths(med, state.strengths, "us");
+      }
+      const all = state.strengths;
+      const empty = (part) => !part.loading && !(part.data && part.data.groups.length);
+      if (empty(all.saudi) && empty(all.us) && !all.saudi.error && !all.us.error) return null;      // nothing on either list
+      const name = of.names.join(" + ");
+      return el("section", { class: "card strengths-card", id: "strengthsCard", "aria-labelledby": "strengthsTitle" },
+        el("h3", { id: "strengthsTitle", class: "with-icon" }, icon("sliders"), `All strengths of ${name}`),
+        el("p", { class: "small-print", text: "Every product on the list with exactly this active ingredient. Tap a strength to see its products." }),
+        strengthsPart(med, all, "saudi"), strengthsPart(med, all, "us"),
+        el("p", { class: "dose-warning" }, icon("info"), el("span", {
+          text: "These are the strengths that are made, not how much to take. Never swap one strength for another without your doctor or pharmacist." })));
+    }
+
+    // The Saudi list answers in steps (its units are on another page): each answer is shown, then the rest is asked.
+    async function askStrengths(med, all, where) {
+      const of = med.strengthsOf;
+      const current = () => state.strengths === all && state.med === med;
+      let last = -1;
+      for (let step = 0; step < 40; step += 1) {
+        let data;
+        try {
+          data = await api.get("/api/strengths", { from: where, scientific: of.scientific || "", us: of.us || "" });
+        } catch (error) {
+          data = Object.assign({ groups: [], products: 0 }, all[where].data, { error: error.message });
+        }
+        if (!current()) return;
+        const more = !data.error && data.todo > 0 && data.todo !== last;
+        last = data.todo;
+        all[where] = { data, loading: more, error: data.error || (data.todo > 0 && !more ? "The Saudi list stopped answering." : "") };
+        refreshStrengths(med);
+        if (!more) return;
+      }
+    }
+
+    function refreshStrengths(med) {
+      const old = document.getElementById("strengthsCard");
+      if (!old || state.med !== med) return;
+      const focused = old.contains(document.activeElement) ? document.activeElement.dataset.strength : "";
+      const fresh = strengthsCard(med) || el("div", { id: "strengthsCard", hidden: true });
+      old.replaceWith(fresh);
+      if (focused) { const same = fresh.querySelector(`[data-strength="${CSS.escape(focused)}"]`); if (same) same.focus({ preventScroll: true }); }
+    }
+
+    function strengthsPart(med, all, where) {
+      const part = all[where], data = part.data;
+      if (data && data.off) return null;                             // the iPhone website without the Saudi relay
+      const again = () => { all[where] = { loading: true, data }; refreshStrengths(med); askStrengths(med, all, where); };
+      return el("div", { class: "st-part" },
+        el("h4", { class: "with-icon" }, icon(LISTS[where].icon), LISTS[where].title),
+        data ? data.groups.map((group) => strengthsGroup(med, all, where, group)) : null,
+        part.loading ? loading(where === "us" ? "Reading the US list ..." : data && data.total
+          ? `Reading the Saudi list: ${data.done} of ${data.total} pages ...` : "Reading the Saudi list ...") : null,
+        part.error ? errorNote(part.error, again) : null,
+        !part.loading && !part.error && data && !data.groups.length ? el("p", { class: "small-print", text: LISTS[where].none }) : null,
+        !part.loading && data && data.groups.length ? el("p", { class: "source" },
+          where === "us" ? `From the FDA's product list (NDC Directory): ${kit.plural(data.products, "product")}.`
+            : `From the SFDA Drugs List: ${kit.plural(data.products, "product")}.`,
+          data.unclear ? ` ${kit.plural(data.unclear, "product")} left out: the list's strength is not clear.` : null,
+          data.more ? " The list has more products than the app read." : null) : null);
+    }
+
+    function strengthsGroup(med, all, where, group) {
+      const id = (row) => `${where}|${group.kind}|${row.text}`;
+      const chip = (row) => button({ class: `chip strength-chip${row.unclear ? " unclear" : ""}`, "aria-expanded": String(all.open === id(row)),
+        dataset: { strength: id(row) }, onClick: () => { all.open = all.open === id(row) ? "" : id(row); refreshStrengths(med); } },
+      el("bdi", { class: "st-text", dir: "ltr", translate: "no", text: row.text }),
+      row.also ? el("bdi", { class: "chip-sub", dir: "ltr", translate: "no", text: row.also }) : null);
+      const usual = group.rows.filter((row) => !row.unclear && !row.rare);
+      const rare = group.rows.filter((row) => !row.unclear && row.rare);
+      const unclear = group.rows.filter((row) => row.unclear);
+      const open = group.rows.find((row) => all.open === id(row));
+      return el("div", { class: "st-group" }, formPic(group.picture),
+        el("div", { class: "st-body" },
+          el("strong", { class: "st-title", text: group.title }),
+          usual.length ? el("div", { class: "chips" }, usual.map(chip)) : null,
+          rare.length ? el("div", { class: "st-few" }, el("span", { class: "small-print", text: "Rare on this list (1 or 2 products):" }),
+            el("div", { class: "chips" }, rare.map(chip))) : null,
+          unclear.length ? el("div", { class: "st-few" }, el("span", { class: "small-print", text: "As the list writes them, check the box:" }),
+            el("div", { class: "chips" }, unclear.map(chip))) : null,
+          open ? strengthProducts(med, all, where, open) : null));
+    }
+
+    function strengthProducts(med, all, where, row) {
+      if (where === "us") {
+        return el("p", { class: "st-open small-print" }, `${kit.plural(row.count, "product")}. `,
+          row.brands.length ? el("span", {}, el("span", { text: "Names on the US list:" }), " ",
+            el("bdi", { dir: "ltr", translate: "no", text: row.brands.join(", ") })) : el("span", { text: "Sold under the ingredient's own name." }));
+      }
+      const shown = all.everything === all.open ? row.products : row.products.slice(0, SAUDI_ROWS);
+      return el("div", { class: "st-open saudi-list" }, shown.map((product) => saudiRow(product, kit.addToMine)),
+        shown.length < row.products.length ? button({ class: "btn small", dataset: { strength: "everything" },
+          onClick: () => { all.everything = all.open; refreshStrengths(med); } }, `Show all ${row.products.length}`)
+          : row.count > row.products.length ? el("p", { class: "small-print", text: `And ${row.count - row.products.length} more products with this strength.` }) : null);
+    }
+
     function titleWords(text) {
       return String(text || "").toLowerCase().replace(/(^|[\s,(/-])([a-z])/g, (all, before, letter) => before + letter.toUpperCase());
     }
@@ -214,7 +335,8 @@
       if (us.loading) return el("p", { class: "us-line small-print" }, el("span", { class: "spinner" }), "Reading this US label's strengths ...");
       if (!us.data || !us.data.sets.length) return us.data && us.data.fromLabel ? el("p", { class: "us-line" }, icon("book"),
         el("span", {}, el("strong", { text: "This US label: " }), us.data.fromLabel)) : null;
-      const sets = us.data.sets.slice(0, 3).map((set) => `${set.text}${set.lead !== "Contains" ? ", " + set.lead.replace(/ has$/, "").toLowerCase() : ""}`);
+      const sets = us.data.sets.slice(0, 3).map((set) => `${set.text}${set.lead === "Contains" ? ""
+        : ARABIC ? "، " + t(set.lead.replace(/ has$/, "")) : ", " + set.lead.replace(/ has$/, "").toLowerCase()}`);
       return el("p", { class: "us-line" }, icon("book"),
         el("span", {}, el("strong", { text: "This US label: " }), sets.join(" · "), us.data.sets.length > 3 ? ` · and ${us.data.sets.length - 3} more` : ""));
     }
@@ -223,7 +345,7 @@
 
     function factRows(rows) {
       return el("dl", { class: "pro-facts" }, rows.filter((row) => row && row[1] && (!Array.isArray(row[1]) || row[1].length))
-        .map(([name, value]) => el("div", {}, el("dt", { text: name }), el("dd", {}, Array.isArray(value) ? value.join(", ") : value))));
+        .map(([name, value]) => el("div", {}, el("dt", { text: name }), el("dd", { dir: "auto" }, Array.isArray(value) ? value.join(", ") : value))));
     }
 
     // One fact on several lines (each manufacturer on its own line).
@@ -275,7 +397,7 @@
           ["Pharmacologic class (EPC)", tagless(classes.EPC)], ["Mechanism of action (MoA)", tagless(classes.MoA)],
           ["Physiologic effect (PE)", tagless(classes.PE)], ["Chemical structure (CS)", tagless(classes.CS)],
           ["Marketing category", d.categories], ["Labeler", d.labelers], ["RxCUI", d.rxcui], ["UNII", d.unii],
-          ["NDC product codes", d.ndc.length ? d.ndc.slice(0, 12).join(", ") + (d.ndc.length > 12 ? ` and ${d.ndc.length - 12} more` : "") : ""],
+          ["NDC product codes", d.ndc.length ? d.ndc.slice(0, 12).join(", ") + (d.ndc.length > 12 ? t(` and ${d.ndc.length - 12} more`) : "") : ""],
           ["Strength as listed", data.sets.map((set) => set.raw).filter(Boolean).slice(0, 6).join(" | ")],
           ["Label's own words", data.fromLabel],
         ]),
@@ -296,9 +418,9 @@
         el("div", { class: "sr-text" },
           el("strong", { text: niceName(product.trade) }),
           amounts(full.contents, { picture: false, compact: true, waiting: entry && entry.status === "loading", source: "SFDA", listed: false }),
-          el("span", { class: "sr-meta", text: [full.form, legalWords(full.legal)].filter(Boolean).join(" · ") }),
+          el("span", { class: "sr-meta", text: [kit.I18N.form(full.form), t(legalWords(full.legal))].filter(Boolean).join(" · ") }),
           proSaudi(full, true)),
-        product.price ? el("span", { class: "sr-price", text: `${product.price} SAR` }) : null,
+        product.price ? el("span", { class: "sr-price", text: `${product.price} ${t("SAR")}` }) : null,
         button({ class: "btn small", onClick: () => onAdd(full) }, kit.icon("plus"), "Add to My medicines"));
     }
 
@@ -500,7 +622,7 @@
         status);
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        status.textContent = "Saving ...";
+        status.textContent = t("Saving ...");
         try {
           const data = await api.post("/api/names/save", { name: nameInput.value, ingredients: ingredientsInput.value });
           status.textContent = "";
@@ -517,7 +639,7 @@
 
     async function open() {
       kit.showView("sourcesView");
-      document.title = "Sources · Medicine Guide";
+      document.title = `${t("Sources")} · Tabella`;
       const main = $("#sourcesMain");
       if (!main.firstChild) fill(main, loading("Loading ..."));
       let data;
@@ -546,13 +668,17 @@
               el("td", {}, el("strong", { text: row.what }), el("span", { class: "pro-only small-print", text: ` ${row.file}` })),
               el("td", { class: "num", text: String(row.count) }),
               el("td", { dir: "auto", text: row.detail }))))),
-          el("p", { class: "small-print", text: "“When to take it” has no table of its own: it is read from each US label's own words. " +
-            "The guides and interaction rules are drafts until a pharmacist checks them." })),
+          el("p", { class: "small-print", text: kit.STORE
+            ? "“When to take it” has no table of its own: it is read from each US label's own words. " +
+              "The guides and supplement cards are drafts until Tabella's pharmacist checks them."
+            : "“When to take it” has no table of its own: it is read from each US label's own words. " +
+              "The guides and interaction rules are drafts until a pharmacist checks them." })),
         data.review ? el("section", { class: "card" },
           el("div", { class: "block-head" },
             el("h2", { class: "with-icon" }, icon("shield"), `Checked by a pharmacist: ${data.review.checked} of ${data.review.total} items`),
             el("a", { class: "btn small", href: "#/review" }, "Pharmacist review")),
-          el("p", { class: "small-print", text: `Every built-in item (names, spellings, rules, guides, videos, fixed texts) is numbered like the printed review sheet. ` +
+          kit.STORE ? el("p", { class: "small-print", text: "Every built-in item (names, spellings, guides, videos, fixed texts) shows “DRAFT” until Tabella's pharmacist has checked it." })
+            : el("p", { class: "small-print", text: `Every built-in item (names, spellings, rules, guides, videos, fixed texts) is numbered like the printed review sheet. ` +
             `${data.review.fix} need a fix, ${data.review.ask} are marked “not sure”. ` +
             `Problem reports: ${data.reports.open} open of ${data.reports.total}.` })) : null,
         el("section", { class: "card" },
@@ -570,10 +696,10 @@
         el("section", { class: "card" },
           el("h2", { class: "with-icon" }, icon("users"), "Your own records"),
           el("ul", { class: "know-list" },
-            el("li", {}, icon("check"), el("span", { text: `${kit.plural(data.yours.medscape, "interaction")} checked by the pharmacist in a trusted source (Medscape, Drugs.com …)` })),
+            kit.STORE ? null : el("li", {}, icon("check"), el("span", { text: `${kit.plural(data.yours.medscape, "interaction")} checked by the pharmacist in a trusted source (Medscape, Drugs.com …)` })),
             el("li", {}, icon("check"), el("span", {
-              text: `${kit.plural(data.yours.medicines, "medicine")} for ${data.yours.people} ${data.yours.people === 1 ? "person" : "people"} in the family` })),
-            el("li", {}, icon(data.ai && data.ai.installed ? "check" : "info"), el("span", {
+              text: `${kit.plural(data.yours.medicines, "medicine")} for ${kit.plural(data.yours.people, "person", "people")} in the family` })),
+            kit.WEB ? null : el("li", {}, icon(data.ai && data.ai.installed ? "check" : "info"), el("span", {
               text: data.ai && data.ai.installed ? "The AI helper (Claude) is installed. Sign-in is on the Ask screen."
                 : "The AI helper (Claude) is not installed yet: the Ask screen shows how." })))),
         el("p", { class: "source-note" }, icon("info"), el("span", {
@@ -582,7 +708,7 @@
 
     function namesCard(title, list, which, hint) {
       return el("section", { class: "card" },
-        el("h2", { class: "with-icon" }, icon(which === "taught" ? "bookmark" : "alert"), `${title} (${list.length})`),
+        el("h2", { class: "with-icon" }, icon(which === "taught" ? "bookmark" : "alert"), `${t(title)} (${list.length})`),
         el("p", { class: "small-print", text: hint }),
         list.length ? el("ul", { class: "names-list" }, list.map((item) => el("li", {},
           el("div", {},
@@ -605,7 +731,7 @@
     }
 
     async function removeName(name, which) {
-      if (!window.confirm(`Remove “${name}” from this list?`)) return;
+      if (!window.confirm(tf("Remove “{1}” from this list?", name))) return;
       try {
         await api.post("/api/names/remove", { name, list: which });
         open();
@@ -614,6 +740,6 @@
       }
     }
 
-    return { views: ["sources"], open, whatsInCard, usLine, proUsCard, saudiCard, notFound, amounts, formPic, teachForm, glossary };
+    return { views: ["sources"], open, whatsInCard, strengthsCard, usLine, proUsCard, saudiCard, notFound, amounts, formPic, teachForm, glossary };
   };
 })();

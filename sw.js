@@ -1,11 +1,12 @@
-// Medicine Guide, iPhone edition: the offline helper (a "service worker").
+// Tabella, iPhone edition: the offline helper (a "service worker").
 // It keeps the app's files on the phone, so the app opens without the internet, and fetches a new
 // version when one is published. webbuild.py fills in the build number and the list of files.
-const BUILD = "aa1694f578";
+const BUILD = "758abdea45";
 const FILES = [
  "LICENSES.txt",
- "app-cd42747e36.zip",
+ "app-f46ea846b1.zip",
  "app.js",
+ "ar.js",
  "ask.js",
  "certifi-2026.4.22-py3-none-any.whl",
  "charset_normalizer-3.4.7-py3-none-any.whl",
@@ -15,6 +16,7 @@ const FILES = [
  "family.js",
  "hero-dark.jpg",
  "hero-light.jpg",
+ "i18n.js",
  "icon-192.png",
  "icon-512.png",
  "icon.svg",
@@ -30,7 +32,9 @@ const FILES = [
  "requests-2.33.1-py3-none-any.whl",
  "safety.js",
  "scenes.js",
+ "share.js",
  "style.css",
+ "supplements.js",
  "touch-icon.png",
  "urllib3-2.6.3-py3-none-any.whl",
  "web-build.json",
@@ -86,7 +90,7 @@ self.addEventListener("fetch", (event) => {
         const page = await cache.match("index.html");
         if (page) return page;
       }
-      return new Response("Medicine Guide is offline.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      return new Response("Tabella is offline.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
   })());
 });

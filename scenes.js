@@ -1,4 +1,4 @@
-/* Medicine Guide: the animated step drawings.
+/* Tabella: the animated step drawings.
  *
  * Each step of a guide names a scene (for example "press" or "breathe_in"). This file draws
  * that scene as an SVG picture in the colours of the device ("look" in guides.py). The moving
@@ -14,6 +14,11 @@
   const HEX = /^#[0-9a-fA-F]{6}$/;
 
   function color(value, fallback) { return HEX.test(value || "") ? value : fallback; }
+  // In Arabic, the words on the drawings come from the Arabic word list (i18n.js and ar.js).
+  function say(words) {
+    const i18n = typeof window !== "undefined" ? window.TabellaI18n : null;
+    return i18n ? i18n.t(String(words)) : String(words);
+  }
   function esc(text) {
     return String(text == null ? "" : text).replace(/[&<>"']/g,
       (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -96,13 +101,14 @@
     return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry || rx / 6}" fill="url(#${id}-shadow)"/>`;
   }
   function text(x, y, words, cls, anchor) {
-    return `<text x="${x}" y="${y}" text-anchor="${anchor || "middle"}" class="${cls || "t-mid"}">${esc(words)}</text>`;
+    return `<text x="${x}" y="${y}" text-anchor="${anchor || "middle"}" class="${cls || "t-mid"}">${esc(say(words))}</text>`;
   }
   function pill(x, y, words, cls, tone) {
-    const width = Math.max(60, String(words).length * 10.5 + 34);
+    const said = say(words);
+    const width = Math.max(60, said.length * 10.5 + 34);
     return `<g class="${cls || ""}">
       <rect x="${x - width / 2}" y="${y - 19}" width="${width}" height="38" rx="19" class="bubble"/>
-      <text x="${x}" y="${y + 6}" text-anchor="middle" class="t-mid ${tone || "t-accent"}">${esc(words)}</text></g>`;
+      <text x="${x}" y="${y + 6}" text-anchor="middle" class="t-mid ${tone || "t-accent"}">${esc(said)}</text></g>`;
   }
   function arrow(id, d, cls) {
     return `<path d="${d}" class="s-arrow ${cls || ""}" marker-end="url(#${id}-arrow)"/>`;
@@ -381,7 +387,7 @@
         <g transform="translate(352 92)">
           <rect width="262" height="200" rx="18" class="s-card"/>
           ${items.map((item, i) => `${tick(32, 44 + i * 58, 1, `a-tick-${i + 1}`)}
-             <text x="60" y="${50 + i * 58}" class="t-small" style="fill:var(--stage-ink)">${esc(item)}</text>`).join("")}
+             <text x="60" y="${50 + i * 58}" class="t-small" style="fill:var(--stage-ink)">${esc(say(item))}</text>`).join("")}
         </g>`;
     },
 
@@ -681,7 +687,7 @@
     repeat(id, L) {
       return `<g transform="translate(250 200)">
           <g class="mv a-spin-slow"><path d="M86 0A86 86 0 1 1 0 -86" class="s-arrow" stroke-width="10" marker-end="url(#${id}-arrow)"/></g>
-          <text y="12" text-anchor="middle" class="t-big">${esc(L.look.repeat || "Repeat")}</text>
+          <text y="12" text-anchor="middle" class="t-big">${esc(say(L.look.repeat || "Repeat"))}</text>
         </g>
         <g transform="translate(430 120) scale(.55)">${turbuhaler(id, L, {})}</g>
         ${text(250, 350, "Need a second puff?", "t-mid")}`;

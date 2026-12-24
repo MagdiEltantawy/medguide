@@ -1,4 +1,4 @@
-/* Medicine Guide: learning the app (version 6.0).
+/* Tabella: learning the app (version 6.0).
  *
  *   The tour         a one-minute walk through the main parts. It starts by itself once (Settings: "tour"),
  *                    and again from Help, Settings or the Learn page.
@@ -14,7 +14,7 @@
   const parts = (window.MedGuideParts = window.MedGuideParts || {});
 
   parts.learn = function (kit) {
-    const { $, $$, el, button, fill, icon, note, errorNote, loading, api, state } = kit;
+    const { $, $$, el, button, fill, icon, note, errorNote, loading, api, state, t, tf, ARABIC } = kit;
 
     // ---------- where things are ----------
 
@@ -31,6 +31,7 @@
       return null;
     }
     const here = kit.WEB ? "this phone" : "this Mac";
+    const STORE = !!kit.STORE;          // the App Store edition: no Ask, Calendar file, Home Screen step or pharmacist mode
     function standalone() {
       return navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
     }
@@ -42,14 +43,16 @@
 
     function steps() {
       return [
-        { title: "Welcome to Medicine Guide",
+        { title: "Welcome to Tabella",
           text: "A one-minute tour of the main parts. You can take it again any time from Help." },
         { target: ["#searchInput"], title: "Find a medicine",
           text: "Type the name on your box, in English or Arabic, like Panadol or بنادول. Then choose the label that matches your box." },
         { target: [".tabbar [data-nav=today]", ".top-actions [data-nav=today]"], title: "Today",
           text: "Every dose of the day, for the whole family. Tap a dose when it is taken, to tick it." },
         { target: [".tabbar [data-nav=family]", ".top-actions [data-nav=family]"], title: "Family",
-          text: "Add each person and their medicines, with a photo of the real pill and box. Each medicine gets reminders, " +
+          text: STORE ? "Add each person and their medicines, with a photo of the real pill and box. Each medicine gets reminders, " +
+            "a camera check of the box, and what the labels say about taking it with their other medicines."
+            : "Add each person and their medicines, with a photo of the real pill and box. Each medicine gets reminders, " +
             "a camera check of the box and a check of the interactions with their other medicines." },
         { target: [".tabbar [data-nav=ask]", ".top-actions [data-nav=ask]"], title: "Ask",
           text: "Ask the AI helper (Claude) about one person's medicines. It never gets anyone's name, and every answer says it can be wrong." },
@@ -94,7 +97,7 @@
           people ? "Open Today" : "Add a person")
         : button({ class: "btn primary", onClick: () => show(index + 1) }, index ? "Next" : "Start the tour", icon("next"));
       fill(tour.card,
-        el("p", { class: "tour-count", text: index && !last ? `${index} of ${tour.list.length - 2}` : "Tour" }),
+        el("p", { class: "tour-count", text: index && !last ? tf("{1} of {2}", index, tour.list.length - 2) : "Tour" }),
         el("h2", { id: "tourTitle", text: step.title }),
         el("p", { id: "tourText", dir: "auto", text: step.text }),
         el("div", { class: "tour-actions" },
@@ -139,8 +142,9 @@
 
     function keys(event) {
       if (event.key === "Escape") { event.preventDefault(); finish(); return; }
-      if (event.key === "ArrowRight" && tour.index < tour.list.length - 1) { event.preventDefault(); show(tour.index + 1); return; }
-      if (event.key === "ArrowLeft" && tour.index > 0) { event.preventDefault(); show(tour.index - 1); return; }
+      const ahead = ARABIC ? "ArrowLeft" : "ArrowRight", back = ARABIC ? "ArrowRight" : "ArrowLeft";     // right-to-left in Arabic
+      if (event.key === ahead && tour.index < tour.list.length - 1) { event.preventDefault(); show(tour.index + 1); return; }
+      if (event.key === back && tour.index > 0) { event.preventDefault(); show(tour.index - 1); return; }
       if (event.key !== "Tab") return;
       const focusable = $$("button", tour.card);
       const first = focusable[0], lastOne = focusable[focusable.length - 1];
@@ -207,8 +211,8 @@
 
     function installNote(start) {
       const settings = Object.assign({}, start && start.settings, state.settings);
-      if (!kit.WEB || standalone() || settings.installHidden) return null;
-      return note("info", "Put Medicine Guide on your Home Screen", [apple()
+      if (!kit.WEB || STORE || standalone() || settings.installHidden) return null;      // the App Store app is installed already
+      return note("info", "Put Tabella on your Home Screen", [apple()
         ? "In Safari, tap the Share button, then “Add to Home Screen”. It then opens full screen with its own icon, and works without the internet."
         : "In your browser's menu, choose “Install app” or “Add to Home screen”. It then opens like an app, and works without the internet."],
       [hideCard("installHidden")]);
@@ -248,24 +252,34 @@
         action: "Try: Panadol", run: () => kit.go("Panadol") },
         { icon: "users", title: "Add your family and their medicines", steps: [
           "Family → Add a person. Each person gets a colour.",
-          "Add a medicine: its name, the dose and the times. The app finds its active ingredient.",
+          "Add a medicine: its name, the dose and the times. The app finds its active ingredient, or asks you for it.",
           "Take a photo of the real pill and the box, to recognise them later."],
         action: "Open Family", href: "#/family" },
         { icon: "today", title: "Today and reminders", steps: [
           "Today lists every dose of the day, for the whole family.",
           "Tap a dose when it is taken, to tick it.",
-          `“Add alerts to Calendar” (on each person) makes ${kit.WEB ? "your iPhone" : "your Mac and iPhone"} remind you, even when the app is closed.`],
+          STORE ? "Today → Reminders on this iPhone: turn them on, and the iPhone reminds you at each medicine time, even when the app is closed."
+            : `“Add alerts to Calendar” (on each person) makes ${kit.WEB ? "your iPhone" : "your Mac and iPhone"} remind you, even when the app is closed.`],
         action: "Open Today", href: "#/today" },
         { icon: "camera", title: "Check the box with the camera", steps: [
           "On a medicine, tap “Check the box”.",
           "Hold the code on the box (the small square or the barcode) inside the frame.",
           "The app says whether it is the right medicine, and when it expires."],
         action: "Open Family", href: "#/family" },
-        { icon: "link", title: "Interactions", steps: [
+        { icon: "link", title: "Interactions", steps: STORE ? [
+          "On a person, tap Interactions. It shows what the US labels say about their medicines together, and any active ingredient taken twice.",
+          "Check each pair in a trusted checker (Medscape, Drugs.com or WebMD): Interactions shows the steps.",
+          "Ask your pharmacist about anything the checker finds."] : [
           "On a person, tap Interactions. The pairs that need care come first, with what to do.",
           "Your pharmacist checks each pair in a trusted checker (Medscape, Drugs.com or WebMD) and records what it says.",
           "That result is shown first, for everyone in the family who takes the same two medicines."],
         action: "Open Family", href: "#/family" },
+        { icon: "leaf", title: "Vitamins and supplements", steps: [
+          "Search a supplement by name, like Melatonin, Magnesium glycinate or فيتامين د.",
+          "Its card says what people take it for and how good the evidence is, how much to take, and the medicines it affects.",
+          STORE ? "Add it to My medicines too: Interactions then lists it with their other medicines."
+            : "Add it to My medicines too: the interaction check then includes it."],
+        action: "Open the list", href: "#/supplements" },
         { icon: "video", title: "How-to videos and guides", steps: [
           "Videos lists the most-viewed free videos, by kind of medicine.",
           "Step-by-step guides show each step with a picture. They can play by themselves and read each step aloud."],
@@ -279,13 +293,13 @@
           `Everything stays on ${here}. Only medicine names are looked up online.`,
           "Privacy → Save a copy keeps a copy of everything. Open a copy brings it back, or onto a new phone."],
         action: "Open Privacy", href: "#/privacy" },
-        { icon: "phone", title: kit.WEB ? "On your iPhone" : "Use it on your iPhone", steps: kit.WEB ? [
+        STORE ? null : { icon: "phone", title: kit.WEB ? "On your iPhone" : "Use it on your iPhone", steps: kit.WEB ? [
           "In Safari: Share → Add to Home Screen. It opens full screen and works without the internet.",
           "Your family's data is kept on this phone only. Save a copy now and then."] : [
           "The iPhone edition runs on the phone by itself, from a website you make once (the README shows how).",
           "Or phone mode: your iPhone opens the app on this Mac, over your home Wi-Fi."],
         action: "Help and support", href: "#/help" },
-        { icon: "shield", title: "For pharmacists", steps: [
+        STORE ? null : { icon: "shield", title: "For pharmacists", steps: [
           "Pharmacist mode: each pharmacist has their own PIN.",
           "Pharmacist review: sign off the app's built-in data, item by item.",
           "Problem reports: close each one with what was done."],
@@ -295,7 +309,7 @@
 
     async function open() {
       kit.showView("learnView");
-      document.title = "Lessons · Medicine Guide";
+      document.title = `${t("Lessons")} · Tabella`;
       const main = $("#learnMain");
       if (!main.firstChild) fill(main, loading("Loading ..."));
       let data;
@@ -309,7 +323,7 @@
       fill(main,
         el("div", { class: "med-head" },
           el("a", { class: "back-btn", href: "#/help" }, icon("arrow-left"), "Help"),
-          el("h1", { text: "Learn Medicine Guide" }),
+          el("h1", { text: "Learn Tabella" }),
           el("p", { class: "med-sub", text: "Short lessons. Each one has a button that takes you there." })),
         el("section", { class: "card learn-top" },
           el("div", { class: "block-head" },

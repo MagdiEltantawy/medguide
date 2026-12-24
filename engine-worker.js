@@ -1,10 +1,12 @@
-// Medicine Guide, iPhone edition: the app's engine.
+// Tabella, iPhone edition: the app's engine.
 //
-// This worker runs Medicine Guide's own Python code inside Safari, with Pyodide (Python made for web
+// This worker runs Tabella's own Python code inside Safari, with Pyodide (Python made for web
 // pages). engine.js, in the page, sends it each question from the screens and gets back the same JSON
 // answer the Mac app's server would send. The family's files live in this browser's own storage on the
 // phone (IndexedDB), as the folder /data. The barcode reader (zxing) also runs here, away from the page.
 // Every file of the website sits next to this one (webbuild.py makes the folder without folders inside).
+// The App Store edition (storebuild.py) names Pyodide's file pyodide.js instead: the iPhone app serves .js files
+// as JavaScript, but doesn't know .mjs.
 
 import { loadPyodide } from "./pyodide.mjs";
 
@@ -32,7 +34,7 @@ function syncfs(populate) {
 function save() {
   clearTimeout(saveTimer);
   saving = saving.then(() => syncfs(false).then(() => true, (error) => {
-    console.warn("Medicine Guide: saving failed", error);
+    console.warn("Tabella: saving failed", error);
     if (!warnedSave) {
       warnedSave = true;
       tell({ kind: "warning", text: "Your latest change could not be saved on this phone. Free some space "
@@ -63,10 +65,20 @@ async function start() {
   await syncfs(true);
   tell({ kind: "progress", text: "Opening your family's medicines…" });
   py.globals.set("_relay", String(build.relay || ""));
+  // The App Store edition (storebuild.py) says so here, with the address for problem reports and the company's name
+  // (for its privacy policy and terms) chosen when it was made.
+  py.globals.set("_edition", String(build.edition || ""));
+  py.globals.set("_support", String(build.support || ""));
+  py.globals.set("_company", String(build.company || ""));
+  py.globals.set("_company_ar", String(build.companyAr || ""));
   handle = py.runPython(`
 import os, sys
 os.environ["MEDGUIDE_DATA"] = "/data"
 os.environ["MEDGUIDE_SAUDI_RELAY"] = _relay
+os.environ["MEDGUIDE_EDITION"] = _edition
+os.environ["MEDGUIDE_SUPPORT_EMAIL"] = _support
+os.environ["MEDGUIDE_COMPANY"] = _company
+os.environ["MEDGUIDE_COMPANY_AR"] = _company_ar
 sys.path.insert(0, "/app")
 from pathlib import Path
 import urllib3.contrib.emscripten.fetch as _fetch

@@ -1,4 +1,4 @@
-/* Medicine Guide: Ask, the AI helper (version 5).
+/* Tabella: Ask, the AI helper (version 5).
  *
  *   #/ask              a general question
  *   #/ask/<person>     a question about one person's medicines
@@ -17,7 +17,17 @@
   const parts = (window.MedGuideParts = window.MedGuideParts || {});
 
   parts.ask = function (kit) {
-    const { $, el, button, fill, icon, note, loading, errorNote, api } = kit;
+    const { $, el, button, fill, icon, note, loading, errorNote, api, t, tf } = kit;
+    // The app's own words that can stand in an answer (a refusal, no answer, or a note that it was cut short),
+    // shown in the chosen language. Claude's own words are shown as Claude wrote them.
+    const OWN_WORDS = ["Claude can't answer this question. Please ask your pharmacist or doctor.",
+      "Claude gave no answer. Please try again.", "(The answer was cut short. Try a shorter question.)"];
+    function ownWords(text) {
+      const parts = text.split("\n\n");
+      const last = parts.length - 1;
+      if (OWN_WORDS.includes(parts[last])) parts[last] = t(parts[last]);
+      return parts.join("\n\n");
+    }
     const EXAMPLES = {
       person: ["Can I take Panadol with these medicines?", "What should I do if a dose is missed?",
         "Which of these should be taken with food?", "متى أفضل وقت لأخذ هذه الأدوية؟"],
@@ -30,7 +40,7 @@
 
     async function open(place) {
       kit.showView("askView");
-      document.title = "Ask · Medicine Guide";
+      document.title = `${t("Ask")} · Tabella`;
       const person = place[1] || "";
       if (person !== chat.person && !chat.busy) {
         chat.person = person;
@@ -84,7 +94,7 @@
             el("span", { class: "small-print", text: kit.TOUCH ? "" : "⌘ + Enter also asks." }))),
         chat.turns.length ? null : el("div", { class: "chips", "aria-label": "Example questions" },
           (person ? EXAMPLES.person : EXAMPLES.general).map((text) =>
-            button({ class: "chip", dir: "auto", onClick: () => { question.value = text; question.focus(); } }, text))),
+            button({ class: "chip", dir: "auto", onClick: () => { question.value = t(text); question.focus(); } }, text))),
         el("p", { class: "source-note" }, icon("shield"), el("span", {
           text: "Claude can make mistakes. It doesn't replace your pharmacist or doctor, and it never changes a dose. " +
             `In an emergency, call ${status.emergency || "your local emergency number"}. What is sent: the question, the chosen person's medicines ` +
@@ -104,6 +114,7 @@
         el("ul", { class: "know-list" },
           el("li", {}, icon("info"), el("span", { text: "Your question goes to Claude, an AI made by Anthropic, a company in the USA." })),
           el("li", {}, icon("info"), el("span", { text: "With it go the chosen person's medicines (names, ingredients, doses and times), what the interaction check found, and a few lines of the US labels." })),
+          el("li", {}, icon("info"), el("span", { text: "When you put a label into Arabic, only that label's text is sent." })),
           el("li", {}, icon("check"), el("span", { text: "Never anyone's name, your notes, or the photos." })),
           el("li", {}, icon("alert"), el("span", { text: "Claude can be wrong. Its answers don't replace your pharmacist or doctor, and it never changes a dose." })),
           el("li", {}, icon("alert"), el("span", { text: `Not for emergencies: call ${status.emergency || "997"}.` }))),
@@ -131,9 +142,12 @@
     function spendingLine(spending) {
       if (!spending) return "";
       const limit = spending.limitDollars;
-      const used = `This month: ${money(spending.spent)} for ${spending.questions} ${spending.questions === 1 ? "answer" : "answers"}`;
-      return limit === null ? `${used} (no limit).`
-        : `${used} of the ${money(limit)} limit. It starts again on ${kit.niceDate(spending.restarts)}.`;
+      const used = spending.translated
+        ? tf("This month: {1} ({2} and {3})", money(spending.spent), kit.plural(spending.questions, "answer"),
+          kit.plural(spending.translated, "label text"))
+        : tf("This month: {1} ({2})", money(spending.spent), kit.plural(spending.questions, "answer"));
+      return limit === null ? tf("{1} (no limit).", used)
+        : tf("{1} of the {2} limit. It starts again on {3}.", used, money(limit), kit.niceDate(spending.restarts));
     }
 
     // The AI helper's settings: the monthly limit, who may use it, and turning it off.
@@ -148,10 +162,14 @@
         el("summary", {}, icon("sliders"), " AI settings ", el("span", { class: "small-print", text: spendingLine(access.spending) })),
         el("div", { class: "field" }, el("span", { class: "field-label", text: "Monthly spending limit" }),
           segmented("Monthly spending limit", limits, access.spending ? access.spending.limit : "5", (key) => save({ aiLimit: key })),
-          el("span", { class: "field-hint", text: "When this month's answers reach the limit, the helper stops until the 1st of next month. Billing is on your Claude Console account." })),
+          el("span", { class: "field-hint", text: "When this month's spending reaches the limit, the helper stops answering and translating until the 1st of next month. Billing is on your Claude Console account." })),
         el("div", { class: "field" }, el("span", { class: "field-label", text: "Who may use it" }),
           segmented("Who may use it", [["everyone", "Everyone"], ["pharmacist", "Only a pharmacist"]], access.who, (key) => save({ aiWho: key })),
-          el("span", { class: "field-hint", text: "Once pharmacist mode is set up, only a pharmacist can change these two settings." })),
+          el("span", { class: "field-hint", text: "Once pharmacist mode is set up, only a pharmacist can change these settings." })),
+        el("div", { class: "field" }, el("span", { class: "field-label", text: "Label text in Arabic" }),
+          segmented("Label text in Arabic", [["ask", "Ask first"], ["auto", "Translate automatically"]],
+            kit.state.settings.translateAuto ? "auto" : "ask", (key) => save({ translateAuto: key === "auto" })),
+          el("span", { class: "field-hint", text: "In Arabic, Claude can put the US label's own words into Arabic: a machine translation, kept on this Mac so each text is paid for once. Automatically: a label's Overview, and each section you open, without asking first." })),
         el("div", { class: "form-actions" },
           button({ class: "btn small danger", onClick: async () => {
             try {
@@ -172,13 +190,20 @@
           "The iPhone edition has no AI helper: an AI key must never sit on a public website. " +
           "Use Ask in the Mac app, or ask your pharmacist."]);
       }
+      if (status.outdated) {                  // installed, but older than this version needs
+        return note("warn", "The AI helper's part needs an update", [
+          "This version of Tabella needs a newer anthropic part. In Terminal on your Mac:",
+          el("p", {}, "1. Update it: ", command(status.install)),
+          "2. Close Tabella and start it again.",
+        ]);
+      }
       if (!status.installed) {
         return note("warn", "The AI helper needs one more part", [
           "It uses Claude, Anthropic's AI. To turn it on, in Terminal on your Mac:",
           el("p", {}, "1. Install it: ", command(status.install)),
           el("p", {}, "2. Sign in once: ", command(status.signIn),
             " (it opens the web browser; it is a Claude Console account, separate from claude.ai)"),
-          "3. Close Medicine Guide and start it again.",
+          "3. Close Tabella and start it again.",
         ]);
       }
       const spending = status.access && status.access.consent ? spendingLine(status.access.spending) : "";
@@ -199,16 +224,16 @@
 
     function turnView(turn) {
       return el("div", { class: "turn" },
-        el("div", { class: "bubble question", dir: "auto", text: turn.q }),
+        el("div", { class: "bubble question", dir: "auto", translate: "no", text: turn.q }),
         turn.pending ? el("div", { class: "bubble answer" }, loading("Claude is thinking. This can take up to a minute ..."))
           : el("div", { class: `bubble answer${turn.error ? " error" : ""}` },
             turn.error ? icon("alert") : null,
             turn.error ? null : el("p", { class: "ai-label" }, icon("chat"), "AI answer: it can be wrong. Check with your pharmacist before you act on it."),
-            el("div", { class: "answer-text", dir: "auto", text: turn.a }),
+            el("div", { class: "answer-text", dir: "auto", translate: turn.error ? null : "no", text: turn.a }),
             turn.error ? null : el("div", { class: "answer-meta" },
               el("span", { text: `About $${turn.cost.toFixed(3)} · ${turn.tokens[0].toLocaleString("en")} + ${turn.tokens[1].toLocaleString("en")} tokens` }),
               kit.reportButton({ kind: "ai", ref: turn.a.slice(0, 200), title: `AI answer to: ${turn.q}`.slice(0, 200) }, "Report this answer"),
-              el("details", {}, el("summary", { text: "What was sent to Claude" }), el("pre", { class: "sent", text: turn.sent })))));
+              el("details", {}, el("summary", { text: "What was sent to Claude" }), el("pre", { class: "sent", translate: "no", text: turn.sent })))));
     }
 
     async function ask(text) {
@@ -222,7 +247,7 @@
       render();
       try {
         const answer = await api.post("/api/ai/ask", { profile: about || undefined, question, history });
-        Object.assign(turn, { a: answer.answer.replace(/\*\*(.+?)\*\*/g, "$1"), cost: answer.cost,
+        Object.assign(turn, { a: ownWords(answer.answer.replace(/\*\*(.+?)\*\*/g, "$1")), cost: answer.cost,
           tokens: [answer.inputTokens, answer.outputTokens], sent: answer.sent });
         if (answer.spending && chat.status.access) chat.status.access.spending = answer.spending;
       } catch (error) {

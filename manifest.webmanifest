@@ -1,6 +1,6 @@
 {
-  "name": "Medicine Guide",
-  "short_name": "MedGuide",
+  "name": "Tabella",
+  "short_name": "Tabella",
   "description": "Plain-language medicine information, family reminders and box checks.",
   "lang": "en",
   "start_url": "./",
