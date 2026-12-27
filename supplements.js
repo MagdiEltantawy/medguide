@@ -89,7 +89,7 @@
     // The notes that hold for every supplement.
     function general(lines) {
       return el("section", { class: "card supp-general", "aria-labelledby": "suppGeneral" },
-        el("h3", { id: "suppGeneral", class: "with-icon" }, icon("shield"), "Before you take any supplement"),
+        el("h3", { id: "suppGeneral", class: "with-icon", "aria-level": "2" }, icon("shield"), "Before you take any supplement"),
         el("ul", { class: "know-list" }, lines.map((line) => el("li", {}, icon("check"), el("span", { text: line })))));
     }
 

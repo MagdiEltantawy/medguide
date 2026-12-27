@@ -40,6 +40,7 @@
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
 
   const state = {
+    landing: false,       // true while a new screen opens, until the reader is at its title (see land)
     start: null,
     settings: { theme: "auto", textSize: "normal", autoplay: true, speak: false, pro: false },
     med: null,            // the medicine on screen (answer of /api/lookup)
@@ -184,9 +185,74 @@
   // Plain text is said in the person's language, as el() does (unless the node is marked translate="no").
   function fill(node, ...children) {
     const keep = !ARABIC || node.getAttribute("translate") === "no";
-    node.replaceChildren(...children.flat(Infinity).filter((child) => child !== undefined && child !== null && child !== false)
-      .map((child) => (child instanceof Node || keep ? child : t(String(child)))));
+    const fresh = children.flat(Infinity).filter((child) => child !== undefined && child !== null && child !== false)
+      .map((child) => (child instanceof Node || keep ? child : t(String(child))));
+    keepPlace(node, () => node.replaceChildren(...fresh));
     return node;
+  }
+
+  // ---------- keeping the reader's place (VoiceOver, and the keyboard) ----------
+
+  // What a control is called: its label, or the words in it.
+  function wording(node) {
+    const words = node.getAttribute("aria-label") || ((node.matches("input") && node.closest("label")) || node).textContent;
+    return (words || "").trim();
+  }
+
+  // A title, or a part of the screen, can be read from but not tabbed to: tabindex -1, and no ring (style.css).
+  function focusOn(node) {
+    if (!node.matches("button, a[href], input, summary")) {
+      node.setAttribute("tabindex", "-1");
+      node.dataset.held = "";
+    }
+    node.focus({ preventScroll: true });
+  }
+
+  // When a part of the screen is drawn again, the control that was in use is gone, and VoiceOver starts again at
+  // the top of the page. So the place is kept: the same control in the new drawing; or the first one of the same
+  // group (data-place), like Undo after Taken; or else the title of the screen, or the part that was drawn again
+  // (node, or `fresh` when only that part of it is new).
+  function keepPlace(node, draw, fresh) {
+    const was = document.activeElement;
+    const typing = "textarea, select, input:not([type=checkbox]):not([type=radio])";      // (it would open the keyboard)
+    if (!was || was === node || !node.contains(was) || was.matches(typing)) {
+      draw();
+      if (state.landing) land();
+      return;
+    }
+    const group = was.closest("[data-place]");
+    const key = group && node.contains(group) ? group.dataset.place : "";
+    const kind = was.tagName, words = wording(was);
+    const alike = (root) => $$(kind, root).filter((other) => !other.disabled && wording(other) === words);
+    const index = alike(node).indexOf(was);
+    draw();
+    if (state.landing) land();
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== document.documentElement) return;         // the new drawing chose its own place
+    const place = key ? $(`[data-place="${CSS.escape(key)}"]`, node) : null;
+    let next = null;
+    if (node.contains(was)) next = was;
+    else if (place) {
+      next = place.matches("button, a[href]") ? place
+        : alike(place)[0] || $$("button, a[href], input", place).find((other) => !other.disabled);
+    } else if (kind !== "H1") {
+      const same = alike(node);
+      next = same[Math.min(Math.max(index, 0), same.length - 1)];
+    }
+    focusOn(next || $("h1", node) || fresh || node);
+  }
+
+  // A new screen: VoiceOver and the keyboard start at its title, as soon as it is drawn (never later: that would pull
+  // the reader back). Nothing moves if the screen chose a place itself (a form's first box), if a box is open over
+  // it, or for someone at a keyboard who may type the next search.
+  function land() {
+    const view = $$(".view").find((item) => !item.hidden), now = document.activeElement;
+    const title = view && $$("h1", view).find((item) => item.getClientRects().length);
+    if (!title) return;                      // still loading
+    state.landing = false;
+    if (view.contains(now) || $$("[aria-modal='true']").some((box) => box.getClientRects().length)) return;
+    if (!TOUCH && now === $("#searchInput")) return;
+    focusOn(title);
   }
 
   // A video picture from YouTube. If it can't load, a plain placeholder takes its place.
@@ -229,12 +295,23 @@
     return el("div", { class: "card skeleton", "aria-hidden": "true" }, el("span"), el("span"), el("span"), el("span"));
   }
 
+  // Read aloud by VoiceOver. The place for it is always on the page: one that appears together with its words is
+  // often not read. It is emptied first, so that the same message twice is read twice.
+  let sayTimer = 0;
+  function announce(message) {
+    const said = $("#said");
+    said.textContent = "";
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { said.textContent = message; }, 60);
+  }
+
   let toastTimer = 0;
   function toast(message, tone) {
     const box = $("#toast");
     box.replaceChildren(icon(tone === "bad" ? "alert" : tone === "good" ? "check" : "info"), el("span", { text: message }));
     box.className = "toast" + (tone ? " " + tone : "");
     box.hidden = false;
+    announce(box.textContent);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { box.hidden = true; }, tone === "bad" ? 7000 : 3500);
   }
@@ -486,7 +563,7 @@
     if (ARABIC) {
       switcher.setAttribute("lang", "en");
       switcher.setAttribute("title", "English");
-      switcher.setAttribute("aria-label", "English: read the app in English");
+      switcher.setAttribute("aria-label", "EN: read the app in English");        // it starts with the letters on the button
       $(".lang-mark", switcher).textContent = "EN";
     }
     switcher.addEventListener("click", () => chooseLanguage(ARABIC ? "en" : "ar"));
@@ -811,7 +888,14 @@
     return { view: "home" };
   }
 
-  async function route() {
+  async function route(event) {
+    if (event) state.landing = true;         // not when the app starts: there VoiceOver begins at the top
+    await openPlace();
+    if (state.landing) land();
+    state.landing = false;
+  }
+
+  function openPlace() {
     const place = where();
     if (place.view === "part") {                  // Today, Family or Ask (family.js, ask.js)
       stopActivity();
@@ -852,11 +936,13 @@
     $("#searchInput").value = query;
     $("#searchClear").hidden = false;
     $("#medTitle").textContent = titleCase(query);
+    document.title = `${titleCase(query)} · Tabella`;           // while it loads too, and when it can't be loaded
+    if (state.landing) land();
     $("#medBadges").replaceChildren();
     $("#medSub").textContent = t("Looking it up ...");
     $("#tab-how").hidden = true;
     selectTab("overview", false);
-    $("#panel-overview").replaceChildren(loading("Searching medicine labels ..."), skeleton());
+    fill($("#panel-overview"), loading("Searching medicine labels ..."), skeleton());
     ["how", "videos", "label"].forEach((name) => $(`#panel-${name}`).replaceChildren());
 
     let data;
@@ -866,7 +952,7 @@
       if (seq !== state.medSeq) return;
       state.med = { query, failed: true };
       $("#medSub").textContent = "";
-      $("#panel-overview").replaceChildren(errorNote(error.message, () => openMedicine(query, tab)));
+      fill($("#panel-overview"), errorNote(error.message, () => openMedicine(query, tab)));
       return;
     }
     if (seq !== state.medSeq) return;
@@ -926,7 +1012,7 @@
 
   function selectTab(name, updateHash) {
     if (!TABS.includes(name) || (name === "how" && !(state.med && state.med.guide))) name = "overview";
-    const previous = state.tab;
+    const previous = state.tab, from = document.activeElement && document.activeElement.closest("#medicineView [role=tabpanel]");
     state.tab = name;
     $$("#tabs [role=tab]").forEach((tab) => {
       const on = tab.dataset.tab === name;
@@ -934,6 +1020,7 @@
       tab.tabIndex = on ? 0 : -1;
     });
     TABS.forEach((tab) => { $(`#panel-${tab}`).hidden = tab !== name; });
+    if (from && from.hidden && state.med) focusOn($(`#tab-${name}`));      // "Show me how" goes away with its page: on to the tab
     if (previous === "how" && name !== "how" && state.player) state.player.leave();
     if (previous === "videos" && name !== "videos") parkVideo(state.medArea);
     if (name === "how" && state.player) state.player.enter();
@@ -992,7 +1079,7 @@
         `The same medicine sold in ${(state.start && state.start.country) || "your country"} can have a different leaflet: always check the leaflet in your box.`,
     }), el("a", { class: "link-btn", href: "#/sources" }, "Sources"),
     reportButton({ kind: "medicine", ref: data.query, title: data.name })));
-    $("#panel-overview").replaceChildren(...parts);
+    fill($("#panel-overview"), parts);
     renderLabelArea();
     renderVideoCallout();
   }
@@ -1005,7 +1092,7 @@
     let saudiPart = null;
     if (saudi.error) saudiPart = el("p", { class: "small-print with-icon" }, icon("info"), `The Saudi (SFDA) list could not be searched: ${saudi.error}`);
     else if (saudi.products.length) saudiPart = extra ? extra.saudiCard(data, addToMine) : saudiCard(data);
-    $("#panel-overview").replaceChildren(...[
+    fill($("#panel-overview"), [
       supp.card(data),
       extra ? extra.strengthsCard(data) : null,
       el("div", { id: "labelArea" }),
@@ -1017,7 +1104,7 @@
       el("p", { class: "small-print", text: "In My medicines, a supplement gets reminders and the interaction check, like a medicine." }),
       supp.general(data.supplement.general),
       supp.sourceNote(data),
-    ].filter(Boolean));
+    ]);
     renderLabelArea();
   }
 
@@ -1025,12 +1112,14 @@
   function refreshWhatsIn() {
     const old = $("#whatsIn");
     if (!old || !state.med || !state.parts.contents) return;
-    old.replaceWith(state.parts.contents.whatsInCard(state.med) || el("div", { id: "whatsIn", hidden: true }));
+    const fresh = state.parts.contents.whatsInCard(state.med) || el("div", { id: "whatsIn", hidden: true });
+    keepPlace(old.parentNode, () => old.replaceWith(fresh), fresh);
   }
   function refreshSaudi() {
     const old = $("#saudiCard");
     if (!old || !state.med || !state.parts.contents) return;
-    old.replaceWith(state.parts.contents.saudiCard(state.med, addToMine) || el("div", { id: "saudiCard", hidden: true }));
+    const fresh = state.parts.contents.saudiCard(state.med, addToMine) || el("div", { id: "saudiCard", hidden: true });
+    keepPlace(old.parentNode, () => old.replaceWith(fresh), fresh);
   }
   // The active ingredients of the US label on show: "acetaminophen, aspirin and caffeine" ("" when unknown).
   function labelGeneric(data) {
@@ -1095,7 +1184,7 @@
     if (window.Scenes) art.innerHTML = window.Scenes.thumb(guide.look);
     return el("div", { class: "callout" }, art,
       el("div", { class: "callout-text" },
-        el("h3", { text: `How to use ${guide.title}, step by step` }),
+        el("h3", { "aria-level": "2", text: `How to use ${guide.title}, step by step` }),
         el("p", { text: `${guide.animation.length} animated steps. ${guide.device}` }),
         el("div", {}, reviewBadge(guide.reviewed))),
       button({ class: "btn primary big", onClick: () => selectTab("how") }, icon("play"), "Show me how"));
@@ -1111,7 +1200,7 @@
       el("div", { class: "callout-art video-art", "aria-hidden": "true" },
         thumbnail(kinds[0].thumb, true), el("span", { class: "play-circle" }, icon("play"))),
       el("div", { class: "callout-text" },
-        el("h3", { text: `Watch how to use ${data.name}` }),
+        el("h3", { "aria-level": "2", text: `Watch how to use ${data.name}` }),
         el("p", { text: kinds.map((kind) => kind.title).join(" · ") }),
         el("div", {}, el("span", { class: "badge info" }, icon("video"), "Free how-to videos"))),
       button({ class: "btn primary big", onClick: () => selectTab("videos") }, icon("play"), "Watch how"));
@@ -1137,17 +1226,17 @@
     const data = state.med;
     if (!area || !data) return;
     if (data.supplement && state.parts.supplements) {
-      area.replaceChildren(state.parts.supplements.labelLine(data, () => selectTab("label")));
+      fill(area, state.parts.supplements.labelLine(data, () => selectTab("label")));
       return;
     }
     if (data.labelError) {
-      area.replaceChildren(note("danger", "Medicine labels could not be loaded", [data.labelError,
+      fill(area, note("danger", "Medicine labels could not be loaded", [data.labelError,
         data.guide ? "The step-by-step guide still works without internet." : ""],
         [button({ class: "btn small", onClick: () => openMedicine(data.query, state.tab) }, icon("refresh"), "Try again")]));
       return;
     }
     if (!data.labels.length) {
-      area.replaceChildren(noLabelBox());
+      fill(area, noLabelBox());
       return;
     }
     const extra = state.parts.contents;
@@ -1193,7 +1282,7 @@
     const current = data.labels.find((label) => label.setId === state.labelId) || data.labels[0];
     const many = data.labels.length > 1;
     const toggle = many ? button({
-      class: "btn small", "aria-expanded": String(state.pickerOpen), "aria-controls": "pickerList",
+      class: "btn small", "aria-expanded": String(state.pickerOpen), "aria-controls": state.pickerOpen ? "pickerList" : null, dataset: { place: "picker" },
       onClick: () => { state.pickerOpen = !state.pickerOpen; renderLabelArea(); },
     }, state.pickerOpen ? "Hide the list" : tf("Choose another ({1})", data.labels.length)) : null;
 
@@ -1397,12 +1486,12 @@
     const data = state.med;
     if (!panel || !data) return;
     if (data.labelError) {
-      panel.replaceChildren(errorNote(data.labelError, () => openMedicine(data.query, "label")));
+      fill(panel, errorNote(data.labelError, () => openMedicine(data.query, "label")));
       return;
     }
-    if (!data.labels.length) { panel.replaceChildren(noLabelBox(true)); return; }
-    if (state.labelFail) { panel.replaceChildren(errorNote(state.labelFail, () => loadLabel(state.labelId))); return; }
-    if (!state.label) { panel.replaceChildren(loading("Loading the label ..."), skeleton()); return; }
+    if (!data.labels.length) { fill(panel, noLabelBox(true)); return; }
+    if (state.labelFail) { fill(panel, errorNote(state.labelFail, () => loadLabel(state.labelId))); return; }
+    if (!state.label) { fill(panel, loading("Loading the label ..."), skeleton()); return; }
 
     const detail = state.label, s = detail.summary;
     const head = el("div", { class: "label-head" },
@@ -2389,7 +2478,8 @@
       event.preventDefault();
       const link = input.value.trim();
       if (!link) { input.focus(); return; }
-      submit.disabled = true;
+      if (submit.getAttribute("aria-busy")) return;      // (not "disabled": that would take the place away)
+      submit.setAttribute("aria-busy", "true");
       result.replaceChildren(loading("Asking YouTube about this video ..."));
       try {
         const answer = await api.post("/api/videos/check", { link });
@@ -2406,7 +2496,7 @@
       } catch (error) {
         result.replaceChildren(note("danger", "", error.message));
       } finally {
-        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
       }
     });
     return el("section", { class: "card add-video" },
@@ -2474,7 +2564,7 @@
         "pharmacists and medicine makers, for medicines that are used in a special way.", { href: "#/", text: "Home" }, "");
     }
     fill($("#libMain"),
-      (group ? [group] : libraryGroups()).map((item) => el("section", { class: "block", "aria-label": item.title },
+      (group ? [group] : libraryGroups()).map((item) => el("section", { class: "block", "aria-label": group ? null : item.title },
         group ? null : el("div", { class: "block-head" },
           el("h2", { class: "with-icon" }, icon(item.icon), item.title),
           el("p", { class: "block-note", text: plural(item.count, "video") })),
@@ -2588,7 +2678,7 @@
   }
 
   async function init() {
-    const kit = { $, $$, el, button, fill, icon, note, errorNote, loading, skeleton, toast, api, plural, titleCase, debounce,
+    const kit = { $, $$, el, button, fill, keepPlace, announce, icon, note, errorNote, loading, skeleton, toast, api, plural, titleCase, debounce,
       t, tf, I18N, ARABIC, bidi: I18N.bidi,
       niceDate, showView, go, reviewBadge, openOutside, state, TOKEN, REMOTE, TOUCH, WEB, STORE, NATIVE, photoUrl, saveFile, openCalendarFile, decode,
       saveSetting, refreshWhatsIn, refreshSaudi, otherName, addToMine, openMedicine, niceName,

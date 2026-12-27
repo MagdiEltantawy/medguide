@@ -9,7 +9,7 @@
   --border-strong: #c7d0d8;
   --text: #15202b;
   --muted: #586572;
-  --faint: #7c8995;
+  --faint: #616e7a;            /* 4.5:1 or more on every light surface (WCAG AA) */
   --primary: #0b7a73;
   --primary-hover: #086660;
   --primary-text: #ffffff;
@@ -58,7 +58,7 @@
     --border-strong: #3a4a55;
     --text: #e5edf2;
     --muted: #a0afba;
-    --faint: #7f8f9b;
+    --faint: #8797a3;
     --primary: #2fb5aa;
     --primary-hover: #49c7bc;
     --primary-text: #062a27;
@@ -102,7 +102,7 @@
   --border-strong: #3a4a55;
   --text: #e5edf2;
   --muted: #a0afba;
-  --faint: #7f8f9b;
+  --faint: #8797a3;
   --primary: #2fb5aa;
   --primary-hover: #49c7bc;
   --primary-text: #062a27;
@@ -172,7 +172,7 @@ code {
   overflow-wrap: anywhere;
 }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
-main:focus { outline: none; }
+main:focus, [data-held]:focus { outline: none; }
 
 .icon { width: 1.15em; height: 1.15em; flex: none; stroke: currentColor; fill: none; stroke-width: 2;
         stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
@@ -201,7 +201,7 @@ main:focus { outline: none; }
 .btn.danger:hover { background: var(--danger-soft); }
 .btn.small { font-size: .875rem; padding: .4em .85em; }
 .btn.big { font-size: 1.05rem; padding: .75em 1.4em; }
-.btn[disabled] { opacity: .55; cursor: default; transform: none; }
+.btn[disabled], .btn[aria-busy="true"] { opacity: .55; cursor: default; transform: none; }
 
 .icon-btn {
   display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;

@@ -1,10 +1,10 @@
 // Tabella, iPhone edition: the offline helper (a "service worker").
 // It keeps the app's files on the phone, so the app opens without the internet, and fetches a new
 // version when one is published. webbuild.py fills in the build number and the list of files.
-const BUILD = "758abdea45";
+const BUILD = "4689ffd5a4";
 const FILES = [
  "LICENSES.txt",
- "app-f46ea846b1.zip",
+ "app-edb50acefd.zip",
  "app.js",
  "ar.js",
  "ask.js",

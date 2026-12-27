@@ -197,7 +197,7 @@
       }
       return el("section", { class: "card whats-in", id: "whatsIn", "aria-labelledby": "whatsInTitle" },
         el("div", { class: "wi-head" },
-          el("div", {}, el("h3", { id: "whatsInTitle", class: "with-icon" }, icon("pill"), "What's in it"),
+          el("div", {}, el("h3", { id: "whatsInTitle", class: "with-icon", "aria-level": "2" }, icon("pill"), "What's in it"),
             sub ? el("p", { class: "small-print", text: sub }) : null),
           proSwitch()),
         el("div", { class: "wi-list" }, items),
@@ -585,7 +585,7 @@
         if (!guesses.some((known) => known.toLowerCase() === name.toLowerCase())) guesses.push(name);
       });
       return el("div", { class: "not-found" },
-        el("h3", { text: `Nothing found for “${med.name}”` }),
+        el("h3", { "aria-level": "2", text: `Nothing found for “${med.name}”` }),
         guesses.length
           ? el("div", { class: "nf-guess" }, el("span", { text: "Did you mean:" }),
             el("div", { class: "chips" }, guesses.slice(0, 6).map((name) => button({ class: "chip", onClick: () => kit.go(name) },
@@ -612,7 +612,7 @@
         placeholder: "Like paracetamol, pseudoephedrine" });
       const status = el("p", { class: "small-print", role: "status" });
       const form = el("form", { class: "teach-form card" },
-        el("h4", { class: "with-icon" }, icon("edit"), "Teach the app this name"),
+        el("h4", { class: "with-icon", "aria-level": "3" }, icon("edit"), "Teach the app this name"),
         el("p", { class: "small-print", text: "For the pharmacist: give the active ingredients in English, as on the box. Next time, " +
           "searching this name finds the US label, the Saudi products and the interactions of those ingredients." }),
         el("label", { class: "field" }, el("span", { class: "field-label", text: "Medicine name" }), nameInput),

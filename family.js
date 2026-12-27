@@ -291,7 +291,7 @@
       const body = el("div", { class: "rc-body" });
       fillReminders(body, today);
       return el("section", { class: "card reminder-card", "aria-live": "polite" },
-        el("h3", { class: "with-icon" }, icon("bell"), "Reminders on this iPhone"), body);
+        el("h3", { class: "with-icon", "aria-level": "2" }, icon("bell"), "Reminders on this iPhone"), body);
     }
 
     async function fillReminders(body, today) {
@@ -312,7 +312,8 @@
       const again = () => fillReminders(body, today);
       if (!status.on) {
         const on = button({ class: "btn primary", onClick: async () => {
-          on.disabled = true;
+          if (on.getAttribute("aria-busy")) return;        // (not "disabled": that would take VoiceOver's place away)
+          on.setAttribute("aria-busy", "true");
           try {
             const result = await native.reminders.turnOn();
             if (result.allowed === "denied") toast(NOTIFICATIONS_OFF, "bad");
@@ -324,11 +325,10 @@
           again();
         } }, icon("bell"), "Turn on reminders");
         fill(body, el("p", { text: "Get a notification at each medicine time, even when Tabella is closed." }),
-          el("div", { class: "action-row" }, on));
+          el("div", { class: "action-row", dataset: { place: "reminders" } }, on));
         return;
       }
       const names = el("input", { type: "checkbox", checked: status.names, onChange: async () => {
-        names.disabled = true;
         try {
           await native.reminders.showNames(names.checked);
         } catch (error) {
@@ -337,7 +337,8 @@
         again();
       } });
       const off = button({ class: "btn small", onClick: async () => {
-        off.disabled = true;
+        if (off.getAttribute("aria-busy")) return;
+        off.setAttribute("aria-busy", "true");
         try {
           await native.reminders.turnOff();
           toast("Reminders are off.", "good");
@@ -356,7 +357,7 @@
       fill(body, state,
         el("label", { class: "switch" }, names, el("span", { class: "switch-ui", "aria-hidden": "true" }), "Show medicine names in the reminders"),
         el("p", { class: "small-print", text: "Off: a reminder says only whose medicines are due. Anyone who can see this iPhone's screen can read a reminder." }),
-        el("div", { class: "action-row" }, off));
+        el("div", { class: "action-row", dataset: { place: "reminders" } }, off));
     }
 
     function peopleFilter(data) {
@@ -421,23 +422,26 @@
       const med = data.medicines[dose.medicine] || { name: "Medicine", dose: "", photos: {} };
       const [tone, word] = STATUS[dose.status] || ["", dose.status];
       const done = dose.status === "taken" || dose.status === "skipped";
+      // VoiceOver reads the buttons with the medicine and its state: "Undo, button, Metformin, Skipped".
+      const key = `dose-${dose.profile}-${dose.medicine}-${dose.time.replace(":", "")}`;
+      const about = { "aria-describedby": `${key}-name ${key}-state` };
       return el("article", { class: `dose s-${dose.status}` },
         photoButton(med),
         el("div", { class: "dose-body" },
           el("div", { class: "dose-top" },
-            el("h3", { dir: "auto", text: med.name }),
-            el("span", { class: `badge ${tone}` }, dose.status === "taken" ? icon("check") : null,
+            el("h3", { id: `${key}-name`, dir: "auto", text: med.name }),
+            el("span", { id: `${key}-state`, class: `badge ${tone}` }, dose.status === "taken" ? icon("check") : null,
               dose.status === "taken" && dose.at ? `Taken at ${dose.at}` : word),
             dose.checked ? el("span", { class: "badge ok", title: "The box was checked with the camera" }, icon("scan"), "Box checked") : null),
           el("p", { class: "dose-what", dir: "auto" }, el("strong", { text: med.dose }),
             med.strength ? ` · ${bidi(med.strength)}` : "", med.looks ? ` · ${bidi(med.looks)}` : ""),
           el("p", { class: "dose-meta" }, data.people.length > 1 ? who(dose) : null,
             med.foodText ? el("span", { class: "meta-item" }, icon("food"), med.foodText) : null),
-          el("div", { class: "dose-actions" }, done
-            ? button({ class: "btn small ghost", onClick: () => markDose(dose, "clear") }, icon("replay"), "Undo")
-            : [button({ class: "btn primary", onClick: () => markDose(dose, "taken") }, icon("check"), "Taken"),
-              data.isToday ? el("a", { class: "btn", href: checkHref(dose) }, icon("camera"), "Check first") : null,
-              button({ class: "btn ghost small", onClick: () => markDose(dose, "skipped") }, "Skip")])));
+          el("div", { class: "dose-actions", dataset: { place: key } }, done
+            ? button({ class: "btn small ghost", ...about, onClick: () => markDose(dose, "clear") }, icon("replay"), "Undo")
+            : [button({ class: "btn primary", ...about, onClick: () => markDose(dose, "taken") }, icon("check"), "Taken"),
+              data.isToday ? el("a", { class: "btn", ...about, href: checkHref(dose) }, icon("camera"), "Check first") : null,
+              button({ class: "btn ghost small", ...about, onClick: () => markDose(dose, "skipped") }, "Skip")])));
     }
 
     function neededList(data) {
@@ -448,17 +452,19 @@
         el("div", { class: "dose-list" }, data.whenNeeded.map((item) => {
           const med = data.medicines[item.medicine] || { name: "Medicine", dose: "", photos: {} };
           const last = item.taken[item.taken.length - 1];
+          const key = `needed-${item.profile}-${item.medicine}`;
+          const about = { "aria-describedby": `${key}-name` };
           return el("article", { class: "dose s-needed" }, photoButton(med),
             el("div", { class: "dose-body" },
-              el("div", { class: "dose-top" }, el("h3", { dir: "auto", text: med.name }),
+              el("div", { class: "dose-top" }, el("h3", { id: `${key}-name`, dir: "auto", text: med.name }),
                 item.taken.length ? el("span", { class: "badge ok" }, icon("check"), plural(item.taken.length, "dose")) : null),
               el("p", { class: "dose-what", dir: "auto" }, el("strong", { text: med.dose }), med.strength ? ` · ${bidi(med.strength)}` : ""),
               el("p", { class: "dose-meta" }, data.people.length > 1 ? who(item) : null,
                 item.taken.length ? el("span", { class: "meta-item" }, icon("clock"), `Taken at ${item.taken.join(", ")}`) : null),
-              el("div", { class: "dose-actions" },
-                data.isToday ? button({ class: "btn primary small", onClick: () => markDose(Object.assign({}, item, { time: "now" }), "taken") },
+              el("div", { class: "dose-actions", dataset: { place: key } },
+                data.isToday ? button({ class: "btn primary small", ...about, onClick: () => markDose(Object.assign({}, item, { time: "now" }), "taken") },
                   icon("plus"), "Took one now") : null,
-                last ? button({ class: "btn small ghost", onClick: () => markDose(Object.assign({}, item, { time: last }), "clear") },
+                last ? button({ class: "btn small ghost", ...about, onClick: () => markDose(Object.assign({}, item, { time: last }), "clear") },
                   icon("replay"), `Undo ${last}`) : null)));
         })));
     }
@@ -1155,7 +1161,7 @@
           active: med ? med.active !== false : true,
         };
         state.saving = true;
-        saveButton.disabled = true;
+        saveButton.setAttribute("aria-busy", "true");       // (not "disabled": that would take the place away)
         fill(problem);
         try {
           const answer = await api.post("/api/family/medicine/save",
@@ -1176,7 +1182,7 @@
           problem.scrollIntoView({ block: "center", behavior: "smooth" });
         } finally {
           state.saving = false;
-          saveButton.disabled = false;
+          saveButton.removeAttribute("aria-busy");
         }
       }
 
@@ -1800,7 +1806,7 @@
         if (!item.box.isConnected) continue;
         const fresh = quotesBlock(item.person, item.pair);       // (it adds itself to fam.quotes)
         fresh.open = item.box.open;
-        item.box.replaceWith(fresh);
+        kit.keepPlace(item.box.parentNode, () => item.box.replaceWith(fresh));
       }
     }
 
